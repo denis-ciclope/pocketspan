@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import android.content.Context
 import android.net.nsd.NsdManager
@@ -25,7 +25,7 @@ class Discovery(context: Context, private val onFound: (id: String, host: String
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
         }
         listener = l
-        nsd.discoverServices("_most._tcp", NsdManager.PROTOCOL_DNS_SD, l)
+        nsd.discoverServices("_pocketspan._tcp", NsdManager.PROTOCOL_DNS_SD, l)
     }
 
     @Synchronized

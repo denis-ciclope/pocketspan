@@ -13,9 +13,9 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_launcher"
-        android:label="Мост"
+        android:label="PocketSpan"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Most"
+        android:theme="@style/Theme.PocketSpan"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

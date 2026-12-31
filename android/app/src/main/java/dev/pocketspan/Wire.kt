@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -44,7 +44,7 @@ fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
 /** Данные из QR-кода на экране Mac. */
 class Offer(val hosts: List<String>, val port: Int, val fingerprint: ByteArray, val secret: String, val name: String) {
     companion object {
-        /** Возвращает null, если это не код «Моста». */
+        /** Возвращает null, если это не код PocketSpan. */
         fun parse(s: String): Offer? = try {
             val u = URI(s)
             val q = u.rawQuery.split("&").associate {
@@ -53,7 +53,7 @@ class Offer(val hosts: List<String>, val port: Int, val fingerprint: ByteArray, 
             val fp = Base64.getUrlDecoder().decode(q.getValue("f"))
             val hosts = q.getValue("h").split(",").filter { Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(it) }
             val port = q.getValue("p").toInt()
-            if (u.scheme == "most" && u.host == "pair" && q["v"] == "1" && fp.size == 32 && port in 1..65535)
+            if (u.scheme == "pocketspan" && u.host == "pair" && q["v"] == "1" && fp.size == 32 && port in 1..65535)
                 Offer(hosts, port, fp, q.getValue("s"), q["n"] ?: "Mac")
             else null
         } catch (_: Exception) {

@@ -41,7 +41,7 @@ public final class LinkServer: @unchecked Sendable {
         var failures = 0
     }
 
-    private let q = DispatchQueue(label: "most.server")
+    private let q = DispatchQueue(label: "pocketspan.server")
     private let identity: Identity
     private let store: PeerStore
     private let name: String
@@ -133,7 +133,7 @@ public final class LinkServer: @unchecked Sendable {
         do {
             let l = try NWListener(using: parameters(), on: wanted == 0 ? .any : NWEndpoint.Port(rawValue: wanted)!)
             if advertise {
-                l.service = NWListener.Service(name: "Most", type: "_most._tcp",
+                l.service = NWListener.Service(name: "PocketSpan", type: "_pocketspan._tcp",
                                                txtRecord: NWTXTRecord(["id": identity.fingerprint.prefix(8).hex]))
             }
             l.stateUpdateHandler = { [weak self, weak l] state in

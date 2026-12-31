@@ -72,7 +72,7 @@ public struct PairingOffer: Equatable {
 
     public var uri: String {
         var c = URLComponents()
-        c.scheme = "most"; c.host = "pair"
+        c.scheme = "pocketspan"; c.host = "pair"
         c.queryItems = [
             .init(name: "v", value: String(Wire.version)), .init(name: "h", value: hosts.joined(separator: ",")),
             .init(name: "p", value: String(port)), .init(name: "f", value: fingerprint.base64url),

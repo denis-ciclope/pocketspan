@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -13,7 +13,7 @@ import javax.security.auth.x500.X500Principal
 
 /** Ключ телефона. Живёт в Android Keystore и никогда его не покидает. */
 object Identity {
-    private const val ALIAS = "most-phone"
+    private const val ALIAS = "pocketspan-phone"
 
     @Synchronized
     fun keys(): SingleKey {
@@ -27,7 +27,7 @@ object Identity {
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             // NONE нужен TLS-библиотеке: она сама считает хеш и отдаёт его на подпись.
             .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256)
-            .setCertificateSubject(X500Principal("CN=Most Phone"))
+            .setCertificateSubject(X500Principal("CN=PocketSpan Phone"))
             .setCertificateSerialNumber(BigInteger(120, SecureRandom()).setBit(119))
             .build()
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").run {

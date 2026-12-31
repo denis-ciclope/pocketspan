@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "app.most.bridge"
+    namespace = "dev.pocketspan"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "app.most.bridge"
+        applicationId = "dev.pocketspan"
         minSdk = 34
         // С 37 понадобится разрешение ACCESS_LOCAL_NETWORK.
         targetSdk = 36

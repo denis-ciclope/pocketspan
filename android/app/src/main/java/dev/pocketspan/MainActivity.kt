@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import android.Manifest
 import android.os.Bundle
@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         GmsBarcodeScanning.getClient(this, options).startScan()
             .addOnSuccessListener { code ->
                 val offer = code.rawValue?.let(Offer::parse)
-                if (offer == null) note("Это не код «Моста»") else LinkService.pair(offer)
+                if (offer == null) note("Это не код PocketSpan") else LinkService.pair(offer)
             }
             .addOnFailureListener { note("Сканер не запустился. Он загружается при первом запуске, попробуйте через минуту") }
     }
@@ -59,7 +59,7 @@ private fun Screen(scan: () -> Unit) {
         Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Мост", style = MaterialTheme.typography.headlineMedium)
+        Text("PocketSpan", style = MaterialTheme.typography.headlineMedium)
         Text(
             when {
                 s.connected -> "Подключено: ${s.macName}"

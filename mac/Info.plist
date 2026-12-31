@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>app.most.bridge</string>
-<key>CFBundleName</key><string>Мост</string>
-<key>CFBundleDisplayName</key><string>Мост</string>
-<key>CFBundleExecutable</key><string>Most</string>
+<key>CFBundleIdentifier</key><string>dev.pocketspan</string>
+<key>CFBundleName</key><string>PocketSpan</string>
+<key>CFBundleDisplayName</key><string>PocketSpan</string>
+<key>CFBundleExecutable</key><string>PocketSpan</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
-<key>NSLocalNetworkUsageDescription</key><string>«Мост» связывается с вашим телефоном напрямую по домашней сети, без интернета.</string>
-<key>NSBonjourServices</key><array><string>_most._tcp</string></array>
+<key>NSLocalNetworkUsageDescription</key><string>PocketSpan связывается с вашим телефоном напрямую по домашней сети, без интернета.</string>
+<key>NSBonjourServices</key><array><string>_pocketspan._tcp</string></array>
 </dict></plist>

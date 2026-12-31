@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Собирает dist/Мост.app и подписывает локальным сертификатом.
+# Собирает dist/PocketSpan.app и подписывает локальным сертификатом.
 # Ключ подписи лежит вне проекта, в отдельной связке ключей.
 set -euo pipefail
 cd "${0:A:h}"
-DIR="$HOME/Library/Application Support/Most-dev"
+DIR="$HOME/Library/Application Support/PocketSpan-dev"
 KC="$DIR/signing.keychain-db"
 if [[ ! -f "$KC" ]]; then
   mkdir -p "$DIR"; chmod 700 "$DIR"
@@ -17,7 +17,7 @@ distinguished_name=dn
 x509_extensions=ext
 prompt=no
 [dn]
-CN=Most Local Signing
+CN=PocketSpan Local Signing
 [ext]
 basicConstraints=critical,CA:false
 keyUsage=critical,digitalSignature
@@ -30,12 +30,12 @@ C
   security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC" >/dev/null
 fi
 security unlock-keychain -p "$(<"$DIR/keychain-password")" "$KC"
-HASH=$(security find-certificate -c "Most Local Signing" -Z "$KC" | awk '/SHA-1/{print $NF}')
+HASH=$(security find-certificate -c "PocketSpan Local Signing" -Z "$KC" | awk '/SHA-1/{print $NF}')
 
-swift build -c release --product Most
-APP="dist/Мост.app"
+swift build -c release --product PocketSpan
+APP="dist/PocketSpan.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
-cp .build/release/Most "$APP/Contents/MacOS/Most"
+cp .build/release/PocketSpan "$APP/Contents/MacOS/PocketSpan"
 cp Info.plist "$APP/Contents/Info.plist"
 # codesign видит только связки из общего списка: добавляем свою и сразу возвращаем список как был.
 OLD=("${(@f)$(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')}")

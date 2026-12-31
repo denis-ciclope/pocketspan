@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import org.json.JSONObject
 import java.io.Closeable
@@ -86,8 +86,8 @@ private class Pinned(private val fingerprint: ByteArray) : X509TrustManager {
 
 /** Всегда предъявляет один и тот же ключ телефона. */
 class SingleKey(private val key: java.security.PrivateKey, private val cert: X509Certificate) : X509KeyManager {
-    override fun chooseClientAlias(t: Array<String>?, i: Array<java.security.Principal>?, s: java.net.Socket?) = "most"
-    override fun getClientAliases(t: String?, i: Array<java.security.Principal>?) = arrayOf("most")
+    override fun chooseClientAlias(t: Array<String>?, i: Array<java.security.Principal>?, s: java.net.Socket?) = "pocketspan"
+    override fun getClientAliases(t: String?, i: Array<java.security.Principal>?) = arrayOf("pocketspan")
     override fun getCertificateChain(alias: String?) = arrayOf(cert)
     override fun getPrivateKey(alias: String?) = key
     override fun chooseServerAlias(t: String?, i: Array<java.security.Principal>?, s: java.net.Socket?) = null

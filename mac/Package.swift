@@ -3,13 +3,13 @@ import PackageDescription
 
 let v5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 let package = Package(
-    name: "Most",
+    name: "PocketSpan",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "MostCore", swiftSettings: v5),
-        .executableTarget(name: "Most", dependencies: ["MostCore"], swiftSettings: v5),
+        .target(name: "PocketSpanCore", swiftSettings: v5),
+        .executableTarget(name: "PocketSpan", dependencies: ["PocketSpanCore"], swiftSettings: v5),
         // Сервер без окна, только для автоматических проверок. В приложение не входит.
-        .executableTarget(name: "most-testserver", dependencies: ["MostCore"], swiftSettings: v5),
-        .testTarget(name: "MostCoreTests", dependencies: ["MostCore"], swiftSettings: v5),
+        .executableTarget(name: "pocketspan-testserver", dependencies: ["PocketSpanCore"], swiftSettings: v5),
+        .testTarget(name: "PocketSpanCoreTests", dependencies: ["PocketSpanCore"], swiftSettings: v5),
     ]
 )

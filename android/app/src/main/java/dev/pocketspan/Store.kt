@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import android.content.Context
 import androidx.core.content.edit

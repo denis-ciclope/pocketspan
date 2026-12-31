@@ -1,8 +1,8 @@
-import MostCore
+import PocketSpanCore
 import SwiftUI
 
 @main
-struct MostApp: App {
+struct PocketSpanApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
@@ -10,7 +10,7 @@ struct MostApp: App {
             PanelView().environmentObject(model)
         } label: {
             Image(systemName: model.phone == nil ? "iphone.slash" : "iphone.radiowaves.left.and.right")
-                .accessibilityLabel("Мост")
+                .accessibilityLabel("PocketSpan")
         }
         .menuBarExtraStyle(.window)
     }
@@ -37,7 +37,7 @@ final class AppModel: ObservableObject {
     init() {
         pairedName = store.peer?.name
         do {
-            let id = try Identity.loadOrCreate(label: "Most Mac Identity")
+            let id = try Identity.loadOrCreate(label: "PocketSpan Mac Identity")
             let s = LinkServer(identity: id, store: store, name: Host.current().localizedName ?? "Mac")
             s.onEvent = { [weak self] e in DispatchQueue.main.async { self?.handle(e) } }
             server = s

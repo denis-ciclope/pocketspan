@@ -1,8 +1,8 @@
 import Foundation
-import MostCore
+import PocketSpanCore
 import Security
 
-// most-testserver <файл.p12> <пароль>. Команды: pair [секунды], send <текст>, forget, quit.
+// pocketspan-testserver <файл.p12> <пароль>. Команды: pair [секунды], send <текст>, forget, quit.
 final class Memory: PeerStore { var peer: Peer? }
 
 func say(_ s: String) { print(s); fflush(stdout) }

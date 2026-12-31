@@ -1,7 +1,7 @@
 import Foundation
 import Security
 import Testing
-@testable import MostCore
+@testable import PocketSpanCore
 
 @Test func frameRoundTrip() throws {
     let m = Message("text", id: "1", text: "Привет 👋\n\"x\"", sensitive: true)
@@ -30,7 +30,7 @@ import Testing
 @Test func certificateIsValid() throws {
     let attrs: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256]
     let key = try #require(SecKeyCreateRandomKey(attrs as CFDictionary, nil))
-    let der = try Identity.selfSigned(key: key, name: "Most Mac")
+    let der = try Identity.selfSigned(key: key, name: "PocketSpan Mac")
     let cert = try #require(SecCertificateCreateWithData(nil, der as CFData))
     let certKey = try #require(SecCertificateCopyKey(cert))
     #expect(SecKeyCopyExternalRepresentation(certKey, nil) as Data? ==

@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -77,7 +77,7 @@ class LinkService : Service() {
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback)
         pinger.scheduleWithFixedDelay({ trySend(JSONObject().put("t", "ping")) }, 30, 30, TimeUnit.SECONDS)
-        thread(name = "most-link") { loop() }
+        thread(name = "pocketspan-link") { loop() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { nudge(); return START_STICKY }
@@ -133,7 +133,7 @@ class LinkService : Service() {
                 state.update { it.copy(macName = c.macName, note = "Сопряжено") }
                 return c
             } catch (e: Refused) {
-                error = if (e.code == "version") "Обновите «Мост» на обоих устройствах" else "Код устарел. Покажите новый на Mac"
+                error = if (e.code == "version") "Обновите PocketSpan на обоих устройствах" else "Код устарел. Покажите новый на Mac"
                 break
             } catch (_: javax.net.ssl.SSLException) {
                 error = "Mac не прошёл проверку или код устарел. Покажите новый код"
@@ -188,7 +188,7 @@ class LinkService : Service() {
     private fun receive(c: Connection, m: JSONObject) {
         val text = m.optString("text")
         main.post {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Мост", text))
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PocketSpan", text))
             state.update { it.copy(note = "Получен текст в ${time()}, он в буфере") }
             sender.execute { trySend(JSONObject().put("t", "ack").put("id", m.optString("id")), c) }
         }

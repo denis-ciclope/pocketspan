@@ -1,4 +1,4 @@
-package app.most.bridge
+package dev.pocketspan
 
 import org.json.JSONObject
 import org.junit.After
@@ -17,9 +17,9 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.concurrent.thread
 
-/** Настоящий код телефона против настоящего кода Mac. Путь к серверу: MOST_TESTSERVER. */
+/** Настоящий код телефона против настоящего кода Mac. Путь к серверу: POCKETSPAN_TESTSERVER. */
 class LinkTest {
-    private val dir = Files.createTempDirectory("most").toFile()
+    private val dir = Files.createTempDirectory("pocketspan").toFile()
     private val lines = LinkedBlockingQueue<String>()
     private lateinit var server: Process
     private val open = mutableListOf<Connection>()
@@ -45,7 +45,7 @@ class LinkTest {
     }
 
     @Before fun start() {
-        val exe = System.getenv("MOST_TESTSERVER")
+        val exe = System.getenv("POCKETSPAN_TESTSERVER")
         assumeNotNull(exe)
         server = ProcessBuilder(exe, p12("mac").path, "test").redirectError(ProcessBuilder.Redirect.INHERIT).start()
         thread(isDaemon = true) { server.inputStream.bufferedReader().forEachLine { lines.put(it) } }
@@ -149,7 +149,7 @@ class LinkTest {
     }
 
     @Test fun badCodesAreIgnored() {
-        listOf("https://example.com", "most://pair?v=1", "", "most://pair?v=2&h=1.2.3.4&p=1&f=AA&s=x").forEach {
+        listOf("https://example.com", "pocketspan://pair?v=1", "", "pocketspan://pair?v=2&h=1.2.3.4&p=1&f=AA&s=x").forEach {
             assertNull(Offer.parse(it))
         }
     }

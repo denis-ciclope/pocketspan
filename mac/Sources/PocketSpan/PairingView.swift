@@ -1,5 +1,5 @@
 import CoreImage.CIFilterBuiltins
-import MostCore
+import PocketSpanCore
 import SwiftUI
 
 struct PairingView: View {
@@ -12,7 +12,7 @@ struct PairingView: View {
                     .padding(10).background(.white).clipShape(RoundedRectangle(cornerRadius: 8))
                     .accessibilityLabel("QR-код для сопряжения")
             }
-            Text("В приложении «Мост» на телефоне нажмите «Сканировать код»")
+            Text("В приложении PocketSpan на телефоне нажмите «Сканировать код»")
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
                 Text("Код действует ещё")
