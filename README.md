@@ -14,6 +14,6 @@
 ## Тесты
 
     cd mac && swift test && swift build --product pocketspan-testserver
-    cd ../android && POCKETSPAN_TESTSERVER=$PWD/../mac/.build/debug/pocketspan-testserver ./gradlew :app:testDebugUnitTest
+    cd ../android && POCKETSPAN_TESTSERVER=$PWD/../mac/.build/debug/pocketspan-testserver ./gradlew :core:test
 
 Второй набор соединяет настоящий код телефона с настоящим кодом Mac. Без `POCKETSPAN_TESTSERVER` сетевые тесты пропускаются.

@@ -1,6 +1,5 @@
-package dev.pocketspan
+package dev.pocketspan.core
 
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
@@ -83,16 +82,16 @@ class LinkTest {
         assertEquals("Тест", c.macName)
         await("CONNECTED")
         val text = "Привет, Mac! 👋\nстрока \"2\" \\ " + "я".repeat(200_000)
-        c.send(JSONObject().put("t", "text").put("id", "1").put("text", text))
+        c.send(Message.of("text", "id" to "1", "text" to text))
         assertEquals(text, String(Base64.getDecoder().decode(await("TEXT"))))
-        assertEquals("1", c.read().getString("id"))
+        assertEquals("1", c.read().str("id"))
         tell("send Привет, телефон")
         val m = c.read()
-        assertEquals("Привет, телефон", m.getString("text"))
-        c.send(JSONObject().put("t", "ack").put("id", m.getString("id")))
+        assertEquals("Привет, телефон", m.str("text"))
+        c.send(Message.of("ack", "id" to m.str("id")))
         assertEquals("true", await("SENT"))
-        c.send(JSONObject().put("t", "ping"))
-        assertEquals("pong", c.read().getString("t"))
+        c.send(Message.of("ping"))
+        assertEquals("pong", c.read().t)
     }
 
     @Test fun reconnectWithoutSecret() {

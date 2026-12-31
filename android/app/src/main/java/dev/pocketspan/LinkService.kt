@@ -19,7 +19,11 @@ import android.os.Handler
 import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import org.json.JSONObject
+import dev.pocketspan.core.Connection
+import dev.pocketspan.core.Message
+import dev.pocketspan.core.Offer
+import dev.pocketspan.core.Refused
+import dev.pocketspan.core.hex
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
@@ -76,7 +80,7 @@ class LinkService : Service() {
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback)
-        pinger.scheduleWithFixedDelay({ trySend(JSONObject().put("t", "ping")) }, 30, 30, TimeUnit.SECONDS)
+        pinger.scheduleWithFixedDelay({ trySend(Message.of("ping")) }, 30, 30, TimeUnit.SECONDS)
         thread(name = "pocketspan-link") { loop() }
     }
 
@@ -169,9 +173,9 @@ class LinkService : Service() {
         try {
             while (running) {
                 val m = c.read()
-                when (m.optString("t")) {
+                when (m.t) {
                     "text" -> receive(c, m)
-                    "ack" -> if (m.optString("id") == pendingAck) {
+                    "ack" -> if (m.str("id") == pendingAck) {
                         pendingAck = null
                         state.update { it.copy(note = "Отправлено в ${time()}") }
                     }
@@ -185,16 +189,16 @@ class LinkService : Service() {
         }
     }
 
-    private fun receive(c: Connection, m: JSONObject) {
-        val text = m.optString("text")
+    private fun receive(c: Connection, m: Message) {
+        val text = m.str("text") ?: return
         main.post {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PocketSpan", text))
             state.update { it.copy(note = "Получен текст в ${time()}, он в буфере") }
-            sender.execute { trySend(JSONObject().put("t", "ack").put("id", m.optString("id")), c) }
+            sender.execute { trySend(Message.of("ack", "id" to m.str("id")), c) }
         }
     }
 
-    private fun trySend(m: JSONObject, c: Connection? = link): Boolean = try {
+    private fun trySend(m: Message, c: Connection? = link): Boolean = try {
         c?.send(m)
         c != null
     } catch (_: IOException) {
@@ -207,7 +211,7 @@ class LinkService : Service() {
         state.update { it.copy(note = "Отправляю…") }
         sender.execute {
             pendingAck = id
-            val m = JSONObject().put("t", "text").put("id", id).put("text", text).put("sensitive", false)
+            val m = Message.of("text", "id" to id, "text" to text, "sensitive" to false)
             if (!trySend(m)) state.update { it.copy(note = "Нет связи с Mac") }
             else pinger.schedule({
                 if (pendingAck == id) { pendingAck = null; state.update { it.copy(note = "Mac не подтвердил получение") } }

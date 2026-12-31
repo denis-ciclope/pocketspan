@@ -1,5 +1,6 @@
 package dev.pocketspan
 
+import dev.pocketspan.core.Offer
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -73,7 +74,7 @@ private fun Screen(scan: () -> Unit) {
         if (s.macName != null) {
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Текст для Mac") }, minLines = 3)
             Button({ LinkService.send(text) }, Modifier.fillMaxWidth(), enabled = s.connected && text.isNotEmpty()
-                && text.toByteArray().size <= Wire.MAX_TEXT) { Text("Отправить на Mac") }
+                && text.toByteArray().size <= 1024 * 1024) { Text("Отправить на Mac") }
         }
         Spacer(Modifier.height(8.dp))
         if (s.macName == null) Button(scan, Modifier.fillMaxWidth(), enabled = !s.pairing) { Text("Сканировать код") }

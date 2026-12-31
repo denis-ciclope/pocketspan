@@ -5,3 +5,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "PocketSpan"
 include(":app")
+include(":core")
+project(":core").projectDir = file("../core-kotlin")

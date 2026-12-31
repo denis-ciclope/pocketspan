@@ -1,6 +1,5 @@
-package dev.pocketspan
+package dev.pocketspan.core
 
-import org.json.JSONObject
 import java.io.Closeable
 import java.io.DataInputStream
 import java.io.IOException
@@ -14,38 +13,40 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509KeyManager
 import javax.net.ssl.X509TrustManager
 
-/** Mac ответил отказом: `bad_secret`, `not_paired` или `version`. */
+/** The computer refused: `bad_secret`, `not_paired` or `version`. */
 class Refused(val code: String) : IOException(code)
 
-/** Одно защищённое соединение с Mac. Не зависит от Android, поэтому проверяется обычными тестами. */
+/** One secure connection to the computer. */
 class Connection private constructor(private val socket: SSLSocket) : Closeable {
     private val input = DataInputStream(socket.inputStream.buffered())
     private val out = socket.outputStream
+    private var authorized = false
     var macName = "Mac"
         private set
 
     @Synchronized
-    fun send(m: JSONObject) = Wire.write(out, m)
+    fun send(m: Message) = Wire.write(out, m)
 
-    fun read(): JSONObject = Wire.read(input)
+    fun read(): Message = Wire.read(input, authorized)
 
     override fun close() {
         try { socket.close() } catch (_: IOException) {}
     }
 
-    private fun authorize(first: JSONObject) {
+    private fun authorize(first: Message) {
         send(first)
         val r = read()
-        when (r.optString("t")) {
-            "welcome", "paired" -> macName = r.optString("name", "Mac")
-            "error" -> throw Refused(r.optString("code"))
+        when (r.t) {
+            "welcome", "paired" -> macName = r.str("name") ?: "Mac"
+            "error" -> throw Refused(r.str("code") ?: "")
             else -> throw IOException("unexpected reply")
         }
+        authorized = true
         socket.soTimeout = 75_000
     }
 
     companion object {
-        /** Подключается, сверяет отпечаток Mac и представляется. С [secret] выполняет сопряжение. */
+        /** Connects, checks the pinned fingerprint and introduces itself. With [secret] it pairs. */
         fun open(
             host: String, port: Int, macFingerprint: ByteArray, keys: X509KeyManager, phoneName: String,
             secret: String? = null, sockets: SocketFactory = SocketFactory.getDefault(), timeoutMs: Int = 4000,
@@ -61,10 +62,8 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
                 tls.enabledProtocols = arrayOf("TLSv1.3")
                 tls.startHandshake()
                 val c = Connection(tls)
-                val hello = JSONObject().put("t", if (secret == null) "hello" else "pair")
-                    .put("v", Wire.VERSION).put("name", phoneName)
-                if (secret != null) hello.put("secret", secret)
-                c.authorize(hello)
+                c.authorize(Message.of(if (secret == null) "hello" else "pair",
+                    "v" to Wire.VERSION, "name" to phoneName, "secret" to secret))
                 return c
             } catch (e: Throwable) {
                 raw.close()
@@ -74,17 +73,17 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
     }
 }
 
-/** Доверяет ровно одному сертификату: тому, чей отпечаток пришёл из QR-кода. */
+/** Trusts exactly one certificate: the one whose fingerprint came from the QR code. */
 private class Pinned(private val fingerprint: ByteArray) : X509TrustManager {
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
         if (chain.isEmpty() || !MessageDigest.isEqual(sha256(chain[0].encoded), fingerprint))
-            throw CertificateException("Отпечаток Mac не совпал")
+            throw CertificateException("fingerprint mismatch")
     }
     override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException()
     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
 }
 
-/** Всегда предъявляет один и тот же ключ телефона. */
+/** Always presents the same key. */
 class SingleKey(private val key: java.security.PrivateKey, private val cert: X509Certificate) : X509KeyManager {
     override fun chooseClientAlias(t: Array<String>?, i: Array<java.security.Principal>?, s: java.net.Socket?) = "pocketspan"
     override fun getClientAliases(t: String?, i: Array<java.security.Principal>?) = arrayOf("pocketspan")

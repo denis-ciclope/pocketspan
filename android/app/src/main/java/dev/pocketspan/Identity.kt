@@ -1,5 +1,6 @@
 package dev.pocketspan
 
+import dev.pocketspan.core.SingleKey
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.math.BigInteger

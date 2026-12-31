@@ -1,5 +1,6 @@
 package dev.pocketspan
 
+import dev.pocketspan.core.b64
 import android.content.Context
 import androidx.core.content.edit
 import java.util.Base64
