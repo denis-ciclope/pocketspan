@@ -1,19 +1,20 @@
 import CryptoKit
 import Foundation
 
-/// One protocol message. A field of the wrong type reads as nil.
+/// One protocol message, with binary data attached if `data` is set. A field of the wrong type reads as nil.
 public struct Message {
     public let t: String
     public let fields: [String: Any]
+    public let data: Data?
 
-    public init(_ t: String, _ values: [String: Any] = [:]) {
-        self.t = t
+    public init(_ t: String, _ values: [String: Any] = [:], data: Data? = nil) {
+        self.t = t; self.data = data
         fields = values.merging(["t": t]) { $1 }
     }
 
-    init?(fields: [String: Any]) {
+    init?(fields: [String: Any], data: Data? = nil) {
         guard let t = fields["t"] as? String else { return nil }
-        self.t = t; self.fields = fields
+        self.t = t; self.fields = fields; self.data = data
     }
 
     public func str(_ name: String) -> String? { fields[name] as? String }
@@ -37,11 +38,17 @@ public enum Wire {
     static let maxFrame = 4 * 1024 * 1024
     static let maxFrameBeforeAuth = 4096
     private static let jsonFrame: UInt8 = 1
+    private static let dataFrame: UInt8 = 2
 
     static func encode(_ m: Message) throws -> Data {
         let body = try JSONSerialization.data(withJSONObject: m.fields)
-        var n = UInt32(body.count + 1).bigEndian
-        return Data(bytes: &n, count: 4) + [jsonFrame] + body
+        guard let data = m.data else { return size(body.count + 1) + [jsonFrame] + body }
+        return size(5 + body.count + data.count) + [dataFrame] + size(body.count) + body + data
+    }
+
+    private static func size(_ n: Int) -> Data {
+        var big = UInt32(n).bigEndian
+        return Data(bytes: &big, count: 4)
     }
 
     /// Returns nil if the length is not allowed.
@@ -53,9 +60,22 @@ public enum Wire {
 
     /// `frame` is everything after the length.
     static func decode(_ frame: Data) -> Message? {
-        guard frame.first == jsonFrame, let text = String(data: frame.dropFirst(), encoding: .utf8),
+        switch frame.first {
+        case jsonFrame: return parse(Data(frame.dropFirst()), nil)
+        case dataFrame:
+            let content = Data(frame.dropFirst())
+            guard content.count >= 4 else { return nil }
+            let n = content.prefix(4).reduce(0) { $0 << 8 | Int($1) }
+            guard n <= content.count - 4 else { return nil }
+            return parse(content.subdata(in: 4..<4 + n), content.subdata(in: 4 + n..<content.count))
+        default: return nil
+        }
+    }
+
+    private static func parse(_ body: Data, _ data: Data?) -> Message? {
+        guard let text = String(data: body, encoding: .utf8),
               let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
-        return Message(fields: o)
+        return Message(fields: o, data: data)
     }
 }
 

@@ -18,14 +18,14 @@ struct PanelView: View {
                 Button { model.sendClipboard() } label: {
                     Text("Send clipboard to phone").frame(maxWidth: .infinity)
                 }
-                .controlSize(.large).buttonStyle(.borderedProminent).disabled(!model.canSendText)
+                .controlSize(.large).buttonStyle(.borderedProminent).disabled(!model.canSend)
             }
             if !model.note.isEmpty { Text(model.note).font(.callout).foregroundStyle(.secondary) }
             Divider()
             ForEach(model.modules) { m in
                 Toggle(isOn: Binding(get: { m.enabled }, set: { model.setModule(m.id, $0) })) {
                     Text(m.title)
-                    if m.enabled, m.onPhone == false { Text("Turned off on the phone") }
+                    if let h = m.hint { Text(h) }
                 }
                 .toggleStyle(.switch).controlSize(.small)
             }

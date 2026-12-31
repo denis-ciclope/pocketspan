@@ -29,19 +29,46 @@ private func decode(_ d: Data, authorized: Bool) -> Message? {
         guard let want = v["message"] as? [String: Any] else { #expect(got == nil, "\(name)"); continue }
         let m = try #require(got, "\(name)")
         #expect(NSDictionary(dictionary: m.fields) == NSDictionary(dictionary: want), "\(name)")
+        #expect(m.data == (v["data"] as? String).map(bytes), "\(name)")
         let again = try #require(decode(try Wire.encode(m), authorized: true), "\(name)")
-        #expect(NSDictionary(dictionary: again.fields) == NSDictionary(dictionary: want), "\(name)")
+        #expect(NSDictionary(dictionary: again.fields) == NSDictionary(dictionary: want) && again.data == m.data, "\(name)")
     }
 }
 
 @Test func clipboardVectors() throws {
     for v in try vectors("clipboard.json") {
-        let got = ClipboardModule.parse(Message(fields: v["message"] as! [String: Any])!)
+        let got = ClipboardModule.parseText(Message(fields: v["message"] as! [String: Any])!)
         let want = (v["accepted"] as? [String: Any]).map {
-            ClipboardModule.Incoming(id: $0["id"] as! String, text: $0["text"] as! String, sensitive: $0["sensitive"] as! Bool)
+            ClipboardModule.IncomingText(id: $0["id"] as! String, text: $0["text"] as! String, sensitive: $0["sensitive"] as! Bool)
         }
         #expect(got == want, "\(v["name"]!)")
     }
+}
+
+@Test func imageVectors() throws {
+    for v in try vectors("clipboard-image.json") {
+        let got = ClipboardModule.parseImage(Message(fields: v["message"] as! [String: Any])!)
+        let want = (v["accepted"] as? [String: Any]).map {
+            ClipboardModule.IncomingImage(id: $0["id"] as! String, mime: $0["mime"] as! String,
+                                          size: $0["size"] as! Int, sensitive: $0["sensitive"] as! Bool)
+        }
+        #expect(got == want, "\(v["name"]!)")
+    }
+}
+
+@Test func brokenImagesAreDropped() {
+    var got: [Clip] = []
+    let m = ClipboardModule(queue: .main) { c, _ in got.append(c) }
+    func image(_ id: String, _ size: Int) { m.receive(Message("clipboard.image", ["id": id, "mime": "image/png", "size": size])) }
+    func chunk(_ id: String, _ d: [UInt8]) { m.receive(Message("clipboard.chunk", ["id": id], data: Data(d))) }
+    chunk("a", [1])                                     // no header
+    image("a", 2); chunk("a", [1, 2, 3])                // too much data
+    image("a", 2); chunk("b", [1, 2])                   // another id
+    image("a", 2); chunk("a", [1]); image("b", 1); chunk("a", [2]) // replaced by a newer image
+    image("a", 2); chunk("a", [1]); m.receive(Message("clipboard.set", ["id": "t", "text": "new"])); chunk("a", [2])
+    #expect(got == [.text("new")])
+    image("a", 3); chunk("a", [1, 2]); chunk("a", [3])
+    #expect(got.last == .image(mime: "image/png", data: Data([1, 2, 3])))
 }
 
 @Test func offerVectors() throws {
@@ -112,4 +139,20 @@ private final class Probe: Module {
     host.disconnect()
     a.send?(Message("a.late"))
     #expect(a.log.last == "off" && sent == ["link.modules"])
+}
+
+@Test func helperStream() throws {
+    func record(_ k: String, _ c: [UInt8]) -> Data { Data(k.utf8) + [0, 0, 0, UInt8(c.count)] + c }
+    let all = Data("PSH1".utf8) + record("H", []) + record("T", Array("Привет".utf8)) + record("?", [1])
+        + record("T", [0xff]) + record("I", [9] + Array("image/png".utf8) + [7, 8]) + record("I", [9] + Array("text/html".utf8) + [7])
+        + record("I", [200, 1])
+    let want: [HelperStream.Record] = [.heartbeat, .clip(.text("Привет")), .clip(.image(mime: "image/png", data: Data([7, 8])))]
+    var whole = HelperStream()
+    #expect(try whole.add(all) == want)
+    var slow = HelperStream()
+    #expect(try all.flatMap { try slow.add(Data([$0])) } == want)
+    var junk = HelperStream()
+    #expect(throws: HelperStream.Broken.self) { try junk.add(Data("WARNING".utf8)) }
+    var huge = HelperStream()
+    #expect(throws: HelperStream.Broken.self) { try huge.add(Data("PSH1T".utf8) + [0xff, 0xff, 0xff, 0xff]) }
 }

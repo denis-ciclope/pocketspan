@@ -17,6 +17,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 /** The real phone code against the real Mac code. POCKETSPAN_TESTSERVER is the path to the server. */
 class LinkTest {
@@ -71,7 +72,7 @@ class LinkTest {
     private fun offer(ttl: Double = 120.0): Offer { tell("pair $ttl"); return Offer.parse(await("URI"))!! }
 
     private fun connect(o: Offer, k: SingleKey, secret: String? = null, fp: ByteArray = o.fingerprint) =
-        Connection.open("127.0.0.1", o.port, fp, k, "Pixel", mapOf("clipboard" to 1), secret).also { open += it }
+        Connection.open("127.0.0.1", o.port, fp, k, "Pixel", mapOf("clipboard" to 2), secret).also { open += it }
 
     private fun rejected(what: String, f: () -> Unit) {
         try { f() } catch (_: IOException) { return }
@@ -154,7 +155,7 @@ class LinkTest {
         val o = offer(); val c = connect(o, phone("a"), o.secret)
         val worker = Executors.newSingleThreadScheduledExecutor()
         val got = LinkedBlockingQueue<String>(); val results = LinkedBlockingQueue<SendResult>()
-        val clip = ClipboardModule({ ms, f -> worker.schedule(f, ms, MILLISECONDS) }, { t, _ -> got.put(t) })
+        val clip = ClipboardModule({ ms, f -> worker.schedule(f, ms, MILLISECONDS) }, { c, _ -> got.put(when (c) { is Clip.Text -> c.text; is Clip.Image -> "${c.mime} ${c.data.size} ${sha256(c.data).hex()}" }) })
         val off = mutableSetOf<String>()
         val host = ModuleHost(listOf(clip), object : ModuleSettings {
             override fun isEnabled(module: String) = module !in off
@@ -165,12 +166,21 @@ class LinkTest {
         thread(isDaemon = true) {
             try { while (true) { val m = c.read(); worker.submit { host.receive(m); seen.put(m.t) } } } catch (_: Exception) {}
         }
-        fun send(s: String): SendResult? { worker.submit { clip.send(s, true) { results.put(it) } }; return results.poll(8, SECONDS) }
+        fun send(c: Clip): SendResult? { worker.submit { clip.send(c, true) { results.put(it) } }; return results.poll(8, SECONDS) }
+        fun send(s: String) = send(Clip.Text(s))
         try {
             assertEquals(SendResult.SENT, send("пароль"))
             assertEquals("пароль", String(Base64.getDecoder().decode(await("SECRET"))))
             tell("send hello"); assertEquals("hello", got.poll(8, SECONDS)); assertEquals("sent", await("SENT"))
-            assertEquals(SendResult.TOO_LONG, send("x".repeat(ClipboardModule.MAX_BYTES + 1)))
+            assertEquals(SendResult.TOO_LONG, send("x".repeat(ClipboardModule.MAX_TEXT + 1)))
+
+            val picture = Random.nextBytes(5_000_000)
+            assertEquals(SendResult.SENT, send(Clip.Image("image/jpeg", picture)))
+            assertEquals("image/jpeg 5000000 ${sha256(picture).hex()}", await("IMAGE"))
+            tell("image 3000001")
+            val expected = ByteArray(3000001) { (it * 31).toByte() }
+            assertEquals("image/png 3000001 ${sha256(expected).hex()}", got.poll(8, SECONDS)); assertEquals("sent", await("SENT"))
+            assertEquals(SendResult.TOO_LONG, send(Clip.Image("image/png", ByteArray(ClipboardModule.MAX_IMAGE + 1))))
 
             tell("module off")
             while (seen.poll(8, SECONDS)!! != "link.modules") Unit

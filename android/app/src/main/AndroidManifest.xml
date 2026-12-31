@@ -30,5 +30,11 @@
             android:name=".LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Hands a received image to the app the user pastes into -->
+        <provider
+            android:name=".ClipImageProvider"
+            android:authorities="dev.pocketspan.clip"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

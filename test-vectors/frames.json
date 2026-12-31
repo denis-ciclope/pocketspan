@@ -10,7 +10,8 @@
       "modules": {
         "clipboard": 1
       }
-    }
+    },
+    "data": null
   },
   {
     "name": "ping",
@@ -18,7 +19,8 @@
     "before_auth": false,
     "message": {
       "t": "link.ping"
-    }
+    },
+    "data": null
   },
   {
     "name": "text with emoji, quotes and newlines",
@@ -29,7 +31,8 @@
       "id": "1",
       "text": "Привет 👋\n\"x\" \\ \t",
       "sensitive": true
-    }
+    },
+    "data": null
   },
   {
     "name": "escaped characters",
@@ -39,7 +42,8 @@
       "t": "clipboard.set",
       "id": "1",
       "text": "😀/é"
-    }
+    },
+    "data": null
   },
   {
     "name": "unknown message type is still a message",
@@ -53,7 +57,8 @@
           "y": null
         }
       ]
-    }
+    },
+    "data": null
   },
   {
     "name": "unknown fields are kept",
@@ -62,7 +67,46 @@
     "message": {
       "t": "link.pong",
       "later": true
-    }
+    },
+    "data": null
+  },
+  {
+    "name": "message with data",
+    "hex": "0000002b02000000237b2274223a2022636c6970626f6172642e6368756e6b222c20226964223a202231227d00ff01",
+    "before_auth": false,
+    "message": {
+      "t": "clipboard.chunk",
+      "id": "1"
+    },
+    "data": "00ff01"
+  },
+  {
+    "name": "message with empty data",
+    "hex": "0000002802000000237b2274223a2022636c6970626f6172642e6368756e6b222c20226964223a202231227d",
+    "before_auth": false,
+    "message": {
+      "t": "clipboard.chunk",
+      "id": "1"
+    },
+    "data": ""
+  },
+  {
+    "name": "data frame shorter than its json",
+    "hex": "00000028020000270f7b2274223a2022636c6970626f6172642e6368756e6b222c20226964223a202231227d",
+    "before_auth": false,
+    "message": null
+  },
+  {
+    "name": "data frame with a negative json size",
+    "hex": "0000002802ffffffff7b2274223a2022636c6970626f6172642e6368756e6b222c20226964223a202231227d",
+    "before_auth": false,
+    "message": null
+  },
+  {
+    "name": "data frame without a json size",
+    "hex": "00000003020000",
+    "before_auth": false,
+    "message": null
   },
   {
     "name": "zero length",

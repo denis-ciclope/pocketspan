@@ -24,18 +24,45 @@ class VectorTest {
             val m = read(bytes(v.s("hex")), !v.getValue("before_auth").jsonPrimitive.boolean)
             if (v["message"] is JsonNull) { assertNull(v.s("name"), m); continue }
             assertEquals(v.s("name"), v["message"], m?.fields)
+            val data = (v["data"] as? JsonPrimitive)?.contentOrNull
+            assertEquals(v.s("name"), data, m?.data?.hex())
             val out = ByteArrayOutputStream().also { Wire.write(it, m!!) }
-            assertEquals(v.s("name"), v["message"], read(out.toByteArray(), true)?.fields)
+            val again = read(out.toByteArray(), true)
+            assertEquals(v.s("name"), v["message"], again?.fields)
+            assertEquals(v.s("name"), data, again?.data?.hex())
         }
     }
 
     @Test fun clipboard() {
         for (v in vectors("clipboard.json")) {
-            val got = ClipboardModule.parse(Message("clipboard.set", v.getValue("message").jsonObject))
+            val got = ClipboardModule.parseText(Message("clipboard.set", v.getValue("message").jsonObject))
             val want = v["accepted"] as? JsonObject
             assertEquals(v.s("name"), want?.let { Triple(it.s("id"), it.s("text"), it.getValue("sensitive").jsonPrimitive.boolean) },
                 got?.let { Triple(it.id, it.text, it.sensitive) })
         }
+    }
+
+    @Test fun images() {
+        for (v in vectors("clipboard-image.json")) {
+            val got = ClipboardModule.parseImage(Message("clipboard.image", v.getValue("message").jsonObject))
+            val want = v["accepted"] as? JsonObject
+            assertEquals(v.s("name"), want?.let { listOf(it.s("id"), it.s("mime"), it.s("size"), it.s("sensitive")) },
+                got?.let { listOf(it.id, it.mime, "${it.size}", "${it.sensitive}") })
+        }
+    }
+
+    @Test fun brokenImagesAreDropped() {
+        val got = mutableListOf<Clip>()
+        val m = ClipboardModule({ _, _ -> }, { c, _ -> got += c })
+        fun image(id: String, size: Int) = m.receive(Message.of("clipboard.image", "id" to id, "mime" to "image/png", "size" to size))
+        fun chunk(id: String, vararg d: Byte) = m.receive(Message.of("clipboard.chunk", "id" to id).with(d))
+        chunk("a", 1)                                  // no header
+        image("a", 2); chunk("a", 1, 2, 3)             // too much data
+        image("a", 2); chunk("b", 1, 2)                // another id
+        image("a", 2); chunk("a", 1); image("b", 1); chunk("a", 2) // replaced by a newer image
+        assertEquals(0, got.size)
+        image("a", 3); chunk("a", 1, 2); chunk("a", 3)
+        assertArrayEquals(byteArrayOf(1, 2, 3), (got.single() as Clip.Image).data)
     }
 
     @Test fun offers() {

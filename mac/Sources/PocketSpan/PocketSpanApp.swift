@@ -24,7 +24,7 @@ final class DefaultsStore: PeerStore, ModuleSettings {
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "peer") }
     }
 
-    func isEnabled(_ module: String) -> Bool { defaults.object(forKey: "module.\(module)") as? Bool ?? true }
+    func isEnabled(_ module: String) -> Bool { defaults.object(forKey: "module.\(module)") as? Bool ?? (module != ModuleRow.extended) }
     func setEnabled(_ module: String, _ on: Bool) { defaults.set(on, forKey: "module.\(module)") }
 }
 
@@ -35,7 +35,18 @@ struct ModuleRow: Identifiable {
     /// Nil while there is no connection.
     var onPhone: Bool?
 
-    var title: LocalizedStringKey { id == "clipboard" ? "Text" : LocalizedStringKey(id) }
+    var hint: LocalizedStringKey?
+
+    /// Not a protocol module: it lives on the Mac and talks to the phone through adb.
+    static let extended = "extended-clipboard"
+
+    var title: LocalizedStringKey {
+        switch id {
+        case "clipboard": "Clipboard"
+        case Self.extended: "Extended clipboard"
+        default: LocalizedStringKey(id)
+        }
+    }
 }
 
 @MainActor
@@ -50,20 +61,35 @@ final class AppModel: ObservableObject {
     private let store = DefaultsStore()
     private let queue = DispatchQueue(label: "pocketspan")
     private let clipboard: ClipboardModule
+    private let macClipboard = MacClipboard()
+    private let extended: ExtendedClipboard
+    private var extendedStatus = ExtendedClipboard.Status.off
     private let host: ModuleHost
     private var server: LinkServer?
+    private var terminate: DispatchSourceSignal?
 
     init() {
         let received = Relay()
-        clipboard = ClipboardModule(queue: queue) { text, _ in
-            DispatchQueue.main.async { received.handler?(text) }
+        clipboard = ClipboardModule(queue: queue) { clip, _ in
+            DispatchQueue.main.async { received.handler?(clip) }
         }
         host = ModuleHost(modules: [clipboard], settings: store)
         pairedName = store.peer?.name
-        received.handler = { [weak self] text in
-            Clipboard.write(text)
-            self?.note = String(localized: "Text received at \(Self.time()), it is on the clipboard")
+        let store = store
+        extended = ExtendedClipboard(jar: Bundle.main.url(forResource: "pocketspan-helper", withExtension: "jar")
+            ?? URL(fileURLWithPath: "/nonexistent")) { store.peer?.name }
+        received.handler = { [weak self] in self?.received($0) }
+        macClipboard.onCopy = { [weak self] clip in
+            guard let self, self.canSend else { return }
+            self.send(clip)
         }
+        extended.onClip = { [weak self] clip in
+            DispatchQueue.main.async { if let self, self.store.isEnabled("clipboard") { self.received(clip) } }
+        }
+        extended.onStatus = { [weak self] s in
+            DispatchQueue.main.async { self?.extendedStatus = s; self?.refreshModules() }
+        }
+        applyExtended()
         do {
             let id = try Identity.loadOrCreate(label: "PocketSpan Mac Identity")
             let s = LinkServer(identity: id, store: store, name: Host.current().localizedName ?? "Mac",
@@ -77,14 +103,23 @@ final class AppModel: ObservableObject {
         refreshModules()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.server?.restart() } }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.server?.restart(); self?.extended.restart() } }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.extended.stop() } }
+        // Quit properly when asked to by the system, so that the helper stops too.
+        signal(SIGTERM, SIG_IGN)
+        let t = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        t.setEventHandler { NSApp.terminate(nil) }
+        t.resume()
+        terminate = t
     }
 
     private func handle(_ e: LinkServer.Event) {
         switch e {
         case .listening: problem = nil
         case .failed(let s): problem = String(localized: "Cannot accept connections: \(s)")
-        case .connected(let name): phone = name
+        case .connected(let name): phone = name; extended.phoneAppeared()
         case .disconnected: phone = nil
         case .paired(let name): pairedName = name; note = String(localized: "The phone is paired")
         case .pairingEnded: offer = nil
@@ -94,13 +129,45 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshModules() {
-        modules = host.modules.map { ModuleRow(id: $0.name, enabled: store.isEnabled($0.name), onPhone: server?.phoneHas($0.name)) }
+        modules = host.modules.map { m in
+            let on = store.isEnabled(m.name), phone = server?.phoneHas(m.name)
+            return ModuleRow(id: m.name, enabled: on, onPhone: phone, hint: on && phone == false ? "Turned off on the phone" : nil)
+        }
+        modules.append(ModuleRow(id: ModuleRow.extended, enabled: store.isEnabled(ModuleRow.extended), hint: extendedHint))
     }
 
-    /// Text can be sent: connected, and the module is on at both sides.
-    var canSendText: Bool { modules.contains { $0.id == "clipboard" && $0.enabled && $0.onPhone == true } }
+    private var extendedHint: LocalizedStringKey {
+        switch extendedStatus {
+        case .off: "Copies from the phone by itself. Needs wireless debugging and may stop working after an Android update"
+        case .noAdb: "adb is not found. Install Android platform-tools"
+        case .notPaired: "Connect a phone first"
+        case .noPhone: "Looking for the phone. Check that wireless debugging is on"
+        case .severalPhones: "Several phones of this model are connected"
+        case .starting: "Starting…"
+        case .running: "Working"
+        }
+    }
 
-    func setModule(_ name: String, _ on: Bool) { server?.setModule(name, enabled: on) }
+    /// It is part of the clipboard feature, so it stops when that is off.
+    private func applyExtended() {
+        extended.setEnabled(store.isEnabled(ModuleRow.extended) && store.isEnabled("clipboard"))
+    }
+
+    private func received(_ clip: Clip) {
+        macClipboard.write(clip)
+        note = String(localized: "Received at \(Self.time()), it is on the clipboard")
+    }
+
+    /// Connected, and the clipboard is on at both sides.
+    var canSend: Bool { modules.contains { $0.id == "clipboard" && $0.enabled && $0.onPhone == true } }
+
+    func setModule(_ name: String, _ on: Bool) {
+        if name == ModuleRow.extended { store.setEnabled(name, on); refreshModules() } else {
+            store.setEnabled(name, on)
+            server?.setModule(name, enabled: on)
+        }
+        applyExtended()
+    }
 
     func pair() {
         offer = server?.beginPairing()
@@ -112,16 +179,20 @@ final class AppModel: ObservableObject {
     func forget() { server?.forgetPeer(); pairedName = nil; note = String(localized: "The phone is forgotten") }
 
     func sendClipboard() {
-        guard let text = Clipboard.read(), !text.isEmpty else {
-            note = String(localized: "There is no text on the clipboard"); return
+        macClipboard.read { clip in
+            guard let clip else { self.note = String(localized: "There is no text or picture on the clipboard"); return }
+            self.send(clip)
         }
+    }
+
+    private func send(_ clip: Clip) {
         note = String(localized: "Sending…")
-        clipboard.send(text, sensitive: false) { r in
+        clipboard.send(clip, sensitive: false) { r in
             DispatchQueue.main.async {
                 switch r {
                 case .sent: self.note = String(localized: "Sent at \(Self.time())")
-                case .tooLong: self.note = String(localized: "The text is longer than 1 MB")
-                case .unavailable: self.note = String(localized: "Text is not available on the phone right now")
+                case .tooLong: self.note = String(localized: "This is too large to send")
+                case .unavailable: self.note = String(localized: "The phone cannot take this right now")
                 case .noAnswer: self.note = String(localized: "The phone did not answer")
                 }
             }
@@ -133,5 +204,5 @@ final class AppModel: ObservableObject {
 
 /// Lets the clipboard module exist before `AppModel` has finished its init.
 private final class Relay: @unchecked Sendable {
-    var handler: ((String) -> Void)?
+    var handler: (@MainActor (Clip) -> Void)?
 }

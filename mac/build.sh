@@ -32,10 +32,12 @@ fi
 security unlock-keychain -p "$(<"$DIR/keychain-password")" "$KC"
 HASH=$(security find-certificate -c "PocketSpan Local Signing" -Z "$KC" | awk '/SHA-1/{print $NF}')
 
+../clipboard-helper/build.sh
 swift build -c release --product PocketSpan
 APP="dist/PocketSpan.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
 cp -R Resources "$APP/Contents/Resources"
+cp ../clipboard-helper/build/pocketspan-helper.jar "$APP/Contents/Resources/"
 cp .build/release/PocketSpan "$APP/Contents/MacOS/PocketSpan"
 cp Info.plist "$APP/Contents/Info.plist"
 # codesign only looks in the search list: add our keychain and put the list back right after.

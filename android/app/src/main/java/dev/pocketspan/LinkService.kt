@@ -17,6 +17,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
+import dev.pocketspan.core.Clip
 import dev.pocketspan.core.ClipboardModule
 import dev.pocketspan.core.Connection
 import dev.pocketspan.core.Message
@@ -78,8 +79,12 @@ class LinkService : Service() {
         val system = getSystemService(ClipboardManager::class.java)
         clipboard = ClipboardModule(
             later = { ms, block -> onWorker(ms, block) },
-            apply = { text, _ ->
-                system.setPrimaryClip(ClipData.newPlainText("PocketSpan", text))
+            apply = { clip, _ ->
+                // The Mac's clipboard helper skips clips with this label, so they are not sent back.
+                system.setPrimaryClip(when (clip) {
+                    is Clip.Text -> ClipData.newPlainText(CLIP_LABEL, clip.text)
+                    is Clip.Image -> ClipData.newUri(contentResolver, CLIP_LABEL, ClipImageProvider.put(clip))
+                })
                 note(getString(R.string.note_received, time()))
             },
         )
@@ -220,7 +225,7 @@ class LinkService : Service() {
 
     private fun sendText(text: String) = onWorker {
         note(getString(R.string.note_sending))
-        clipboard.send(text, sensitive = false) {
+        clipboard.send(Clip.Text(text), sensitive = false) {
             note(when (it) {
                 SendResult.SENT -> getString(R.string.note_sent, time())
                 SendResult.UNAVAILABLE -> getString(R.string.note_unavailable)
@@ -253,6 +258,7 @@ class LinkService : Service() {
 
     companion object {
         private const val CHANNEL = "link"
+        private const val CLIP_LABEL = "PocketSpan"
         @Volatile private var instance: LinkService? = null
         val state = MutableStateFlow(LinkState())
 

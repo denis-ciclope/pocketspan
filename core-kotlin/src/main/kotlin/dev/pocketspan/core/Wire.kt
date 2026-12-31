@@ -15,8 +15,10 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
 
-/** One protocol message. A field of the wrong type reads as null. */
-class Message(val t: String, val fields: JsonObject) {
+/** One protocol message, with binary data attached if [data] is not null. A field of the wrong type reads as null. */
+class Message(val t: String, val fields: JsonObject, val data: ByteArray? = null) {
+    fun with(data: ByteArray) = Message(t, fields, data)
+
     fun str(name: String): String? = (fields[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
     fun int(name: String): Int? = (fields[name] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
     fun bool(name: String): Boolean? = (fields[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
@@ -49,19 +51,32 @@ object Wire {
     const val MAX_FRAME = 4 * 1024 * 1024
     const val MAX_FRAME_BEFORE_AUTH = 4096
     private const val JSON_FRAME = 1
+    private const val DATA_FRAME = 2
 
     fun write(out: OutputStream, m: Message) {
         val body = m.fields.toString().toByteArray()
-        out.write(ByteBuffer.allocate(5 + body.size).putInt(body.size + 1).put(JSON_FRAME.toByte()).put(body).array())
+        val data = m.data
+        val frame = if (data == null) ByteBuffer.allocate(5 + body.size).putInt(body.size + 1).put(JSON_FRAME.toByte()).put(body)
+        else ByteBuffer.allocate(9 + body.size + data.size).putInt(5 + body.size + data.size).put(DATA_FRAME.toByte())
+            .putInt(body.size).put(body).put(data)
+        out.write(frame.array())
         out.flush()
     }
 
     fun read(input: DataInputStream, authorized: Boolean = true): Message {
         val n = input.readInt()
         if (n < 2 || n > (if (authorized) MAX_FRAME else MAX_FRAME_BEFORE_AUTH)) throw IOException("bad frame length")
-        if (input.readUnsignedByte() != JSON_FRAME) throw IOException("bad frame type")
-        val body = ByteArray(n - 1)
-        input.readFully(body)
+        val kind = input.readUnsignedByte()
+        if (kind != JSON_FRAME && kind != DATA_FRAME) throw IOException("bad frame kind")
+        val content = ByteArray(n - 1)
+        input.readFully(content)
+        if (kind == JSON_FRAME) return parse(content, null)
+        val size = if (content.size < 4) -1 else ByteBuffer.wrap(content).int
+        if (size < 0 || size > content.size - 4) throw IOException("bad json size")
+        return parse(content.copyOfRange(4, 4 + size), content.copyOfRange(4 + size, content.size))
+    }
+
+    private fun parse(body: ByteArray, data: ByteArray?): Message {
         val o = try {
             Json.parseToJsonElement(body.decodeToString(throwOnInvalidSequence = true)) as? JsonObject
         } catch (_: java.nio.charset.CharacterCodingException) {
@@ -69,7 +84,7 @@ object Wire {
         } catch (_: IllegalArgumentException) {
             null // the original error may quote the content, so it is dropped
         } ?: throw IOException("bad json")
-        return Message(Message("", o).str("t") ?: throw IOException("no type"), o)
+        return Message(Message("", o).str("t") ?: throw IOException("no type"), o, data)
     }
 }
 

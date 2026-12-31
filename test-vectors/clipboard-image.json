@@ -1,0 +1,117 @@
+[
+  {
+    "name": "png",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": 10
+    },
+    "accepted": {
+      "id": "a",
+      "mime": "image/png",
+      "size": 10,
+      "sensitive": false
+    }
+  },
+  {
+    "name": "secret jpeg",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/jpeg",
+      "size": 10,
+      "sensitive": true
+    },
+    "accepted": {
+      "id": "a",
+      "mime": "image/jpeg",
+      "size": 10,
+      "sensitive": true
+    }
+  },
+  {
+    "name": "largest",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": 20971520
+    },
+    "accepted": {
+      "id": "a",
+      "mime": "image/png",
+      "size": 20971520,
+      "sensitive": false
+    }
+  },
+  {
+    "name": "too large",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": 20971521
+    },
+    "accepted": null
+  },
+  {
+    "name": "empty",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": 0
+    },
+    "accepted": null
+  },
+  {
+    "name": "negative size",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": -1
+    },
+    "accepted": null
+  },
+  {
+    "name": "size is a string",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/png",
+      "size": "10"
+    },
+    "accepted": null
+  },
+  {
+    "name": "not an image",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "text/html",
+      "size": 10
+    },
+    "accepted": null
+  },
+  {
+    "name": "svg can carry scripts",
+    "message": {
+      "t": "clipboard.image",
+      "id": "a",
+      "mime": "image/svg+xml",
+      "size": 10
+    },
+    "accepted": null
+  },
+  {
+    "name": "no id",
+    "message": {
+      "t": "clipboard.image",
+      "mime": "image/png",
+      "size": 10
+    },
+    "accepted": null
+  }
+]

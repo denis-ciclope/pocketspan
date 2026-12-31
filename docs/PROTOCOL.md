@@ -30,8 +30,9 @@ One phone is paired at a time. A new pairing replaces the old one.
 | Field | Size | Meaning |
 |---|---|---|
 | length | 4 bytes, big-endian | size of kind and content together |
-| kind | 1 byte | 1 is a JSON message |
-| content | length − 1 | UTF-8 JSON object with a string field `t` |
+| kind | 1 byte | 1 is a JSON message, 2 is a JSON message with data attached |
+| content | length − 1 | kind 1: UTF-8 JSON object with a string field `t` |
+| | | kind 2: size of the JSON (4 bytes, big-endian), the JSON, then the data |
 
 A frame is at most 4 MiB, or 4 KiB before authorization. A wrong length, an unknown kind or broken JSON closes the connection.
 
@@ -52,18 +53,22 @@ Files will not use this connection, so that a large video cannot delay text. The
 
 `v` is the sender's protocol version. A side refuses only versions older than the oldest one it supports (now 2). Newer versions are accepted.
 
-`modules` lists what is turned on, with versions: `{"clipboard": 1}`. A module works only while both sides list it.
+`modules` lists what is turned on, with versions: `{"clipboard": 2}`. A module works only while both sides list it.
 
 Unknown messages, unknown fields and messages of modules that are off are skipped.
 
 The phone sends `link.ping` every 30 seconds. Silence of 75 seconds on the phone or 100 seconds on the computer ends the connection. A connection has 10 seconds to authorize.
 
-### Module `clipboard`, version 1
+### Module `clipboard`, version 2
 
 | `t` | Fields | Meaning |
 |---|---|---|
 | `clipboard.set` | `id`, `text`, `sensitive` (optional, false) | put the text on the clipboard, at most 1 MiB in UTF-8 |
-| `clipboard.ack` | `id` | the text is on the clipboard |
+| `clipboard.image` | `id`, `mime`, `size`, `sensitive` (optional, false) | an image follows, at most 20 MiB. PNG, JPEG, WebP or GIF |
+| `clipboard.chunk` | `id`, data attached | the next part of the image, usually 256 KiB |
+| `clipboard.ack` | `id` | the text or image is on the clipboard |
+
+Images need version 2 on both sides. A newer image or text cancels an unfinished image. Parts with another `id` are skipped, and too much data drops the image.
 
 A field of the wrong type makes the whole message invalid, and it is skipped.
 

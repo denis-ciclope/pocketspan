@@ -23,7 +23,15 @@ flowchart LR
 | `mac/Sources/PocketSpanCore` | The same protocol and modules in Swift, plus the server and Keychain |
 | `mac/Sources/PocketSpan` | The menu bar app |
 | `mac/Sources/pocketspan-testserver` | The Mac side without a window, for tests only |
+| `clipboard-helper/` | Optional: the small program that reads the phone's clipboard, started by the Mac through adb |
 | `test-vectors/` | Examples that both languages have to read the same way |
+
+## Automatic clipboard
+
+- **Mac to phone.** The Mac checks the clipboard counter 2–3 times a second and sends new text and images through the `clipboard` module. Clips marked as secret by password managers are skipped for now. Files copied in Finder are skipped too.
+- **Phone to Mac.** Android does not let apps read the clipboard in the background. *Extended clipboard* is off by default and lives only on the Mac. The Mac finds the phone, copies the helper to it, and reads the helper's output through adb. The helper opens no port. If it is not available, everything else keeps working.
+- **No loops.** The phone app labels what it puts on the clipboard, and the helper skips that label without reading the content. The Mac remembers the counter after its own writes.
+- **Images** received by the phone are kept in memory and handed out by `ClipImageProvider`. They are not written to disk.
 
 ## Rules
 
