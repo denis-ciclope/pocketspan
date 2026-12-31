@@ -1,0 +1,27 @@
+.DS_Store
+# сборка
+mac/.build/
+mac/dist/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+# ключи, сертификаты, пароли
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+*.der
+*.jks
+*.keystore
+*.keychain*
+.env
+# личное задание, не часть проекта
+zadanie-most.md
