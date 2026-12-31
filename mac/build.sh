@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Собирает dist/PocketSpan.app и подписывает локальным сертификатом.
-# Ключ подписи лежит вне проекта, в отдельной связке ключей.
+# Builds dist/PocketSpan.app and signs it with a local certificate.
+# The signing key lives outside the project, in its own keychain.
 set -euo pipefail
 cd "${0:A:h}"
 DIR="$HOME/Library/Application Support/PocketSpan-dev"
@@ -35,13 +35,14 @@ HASH=$(security find-certificate -c "PocketSpan Local Signing" -Z "$KC" | awk '/
 swift build -c release --product PocketSpan
 APP="dist/PocketSpan.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
+cp -R Resources "$APP/Contents/Resources"
 cp .build/release/PocketSpan "$APP/Contents/MacOS/PocketSpan"
 cp Info.plist "$APP/Contents/Info.plist"
-# codesign видит только связки из общего списка: добавляем свою и сразу возвращаем список как был.
+# codesign only looks in the search list: add our keychain and put the list back right after.
 OLD=("${(@f)$(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')}")
 restore() { security list-keychains -d user -s "${OLD[@]}"; }
 trap restore EXIT
 security list-keychains -d user -s "${OLD[@]}" "$KC"
 codesign --force --options runtime --keychain "$KC" --sign "$HASH" "$APP"
 codesign --verify --strict "$APP"
-echo "Готово: mac/$APP"
+echo "Done: mac/$APP"

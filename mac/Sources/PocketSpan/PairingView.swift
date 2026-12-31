@@ -10,12 +10,12 @@ struct PairingView: View {
             if let img = Self.qr(offer.uri) {
                 Image(nsImage: img).interpolation(.none).resizable().scaledToFit()
                     .padding(10).background(.white).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("QR-код для сопряжения")
+                    .accessibilityLabel("QR code for pairing")
             }
-            Text("В приложении PocketSpan на телефоне нажмите «Сканировать код»")
+            Text("In PocketSpan on your phone, tap “Scan code”")
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                Text("Код действует ещё")
+                Text("The code is valid for")
                 Text(timerInterval: Date()...max(Date(), offer.expires), countsDown: true).monospacedDigit()
             }
             .font(.callout).foregroundStyle(.secondary)

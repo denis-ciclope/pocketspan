@@ -16,21 +16,29 @@ struct PanelView: View {
                 PairingView(offer: offer)
             } else {
                 Button { model.sendClipboard() } label: {
-                    Text("Отправить буфер на телефон").frame(maxWidth: .infinity)
+                    Text("Send clipboard to phone").frame(maxWidth: .infinity)
                 }
-                .controlSize(.large).buttonStyle(.borderedProminent).disabled(model.phone == nil)
+                .controlSize(.large).buttonStyle(.borderedProminent).disabled(!model.canSendText)
             }
             if !model.note.isEmpty { Text(model.note).font(.callout).foregroundStyle(.secondary) }
             Divider()
+            ForEach(model.modules) { m in
+                Toggle(isOn: Binding(get: { m.enabled }, set: { model.setModule(m.id, $0) })) {
+                    Text(m.title)
+                    if m.enabled, m.onPhone == false { Text("Turned off on the phone") }
+                }
+                .toggleStyle(.switch).controlSize(.small)
+            }
+            Divider()
             HStack {
                 if model.offer == nil {
-                    Button(model.pairedName == nil ? "Подключить телефон…" : "Другой телефон…") { model.pair() }
-                    if model.pairedName != nil { Button("Забыть") { model.forget() } }
+                    Button(model.pairedName == nil ? "Connect a phone…" : "Another phone…") { model.pair() }
+                    if model.pairedName != nil { Button("Forget") { model.forget() } }
                 } else {
-                    Button("Отмена") { model.cancelPairing() }
+                    Button("Cancel") { model.cancelPairing() }
                 }
                 Spacer()
-                Button("Выйти") { NSApp.terminate(nil) }
+                Button("Quit") { NSApp.terminate(nil) }
             }
             .controlSize(.small)
         }
@@ -38,9 +46,9 @@ struct PanelView: View {
         .frame(width: 300)
     }
 
-    private var status: String {
-        if let n = model.phone { return "Подключено: \(n)" }
-        if let n = model.pairedName { return "Нет связи с \(n)" }
-        return "Телефон не сопряжён"
+    private var status: LocalizedStringKey {
+        if let n = model.phone { return "Connected: \(n)" }
+        if let n = model.pairedName { return "No connection to \(n)" }
+        return "No phone is paired"
     }
 }

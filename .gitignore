@@ -1,5 +1,5 @@
 .DS_Store
-# сборка
+# build output
 mac/.build/
 mac/dist/
 android/.gradle/
@@ -12,7 +12,7 @@ android/local.properties
 *.iml
 *.apk
 *.aab
-# ключи, сертификаты, пароли
+# keys, certificates, passwords
 *.p12
 *.pfx
 *.pem
@@ -24,5 +24,5 @@ android/local.properties
 *.keystore
 *.keychain*
 .env
-# личное задание, не часть проекта
+# personal task file, not part of the project
 zadanie-most.md

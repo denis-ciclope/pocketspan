@@ -12,7 +12,7 @@ import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import javax.security.auth.x500.X500Principal
 
-/** Ключ телефона. Живёт в Android Keystore и никогда его не покидает. */
+/** The phone's key. It lives in Android Keystore and never leaves it. */
 object Identity {
     private const val ALIAS = "pocketspan-phone"
 
@@ -26,7 +26,7 @@ object Identity {
     private fun create() {
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            // NONE нужен TLS-библиотеке: она сама считает хеш и отдаёт его на подпись.
+            // The TLS library needs NONE: it hashes by itself and only asks for a signature.
             .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256)
             .setCertificateSubject(X500Principal("CN=PocketSpan Phone"))
             .setCertificateSerialNumber(BigInteger(120, SecureRandom()).setBit(119))

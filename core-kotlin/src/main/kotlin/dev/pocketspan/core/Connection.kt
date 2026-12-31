@@ -21,7 +21,10 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
     private val input = DataInputStream(socket.inputStream.buffered())
     private val out = socket.outputStream
     private var authorized = false
-    var macName = "Mac"
+    var peerName = "Mac"
+        private set
+    /** Modules turned on at the other side when the connection was made. */
+    var peerModules: Map<String, Int> = emptyMap()
         private set
 
     @Synchronized
@@ -37,8 +40,11 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
         send(first)
         val r = read()
         when (r.t) {
-            "welcome", "paired" -> macName = r.str("name") ?: "Mac"
-            "error" -> throw Refused(r.str("code") ?: "")
+            "link.welcome", "link.paired" -> {
+                peerName = r.str("name") ?: "Mac"
+                peerModules = r.ints("modules") ?: emptyMap()
+            }
+            "link.error" -> throw Refused(r.str("code") ?: "")
             else -> throw IOException("unexpected reply")
         }
         authorized = true
@@ -49,6 +55,7 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
         /** Connects, checks the pinned fingerprint and introduces itself. With [secret] it pairs. */
         fun open(
             host: String, port: Int, macFingerprint: ByteArray, keys: X509KeyManager, phoneName: String,
+            modules: Map<String, Int>,
             secret: String? = null, sockets: SocketFactory = SocketFactory.getDefault(), timeoutMs: Int = 4000,
         ): Connection {
             val ctx = SSLContext.getInstance("TLSv1.3")
@@ -62,8 +69,8 @@ class Connection private constructor(private val socket: SSLSocket) : Closeable 
                 tls.enabledProtocols = arrayOf("TLSv1.3")
                 tls.startHandshake()
                 val c = Connection(tls)
-                c.authorize(Message.of(if (secret == null) "hello" else "pair",
-                    "v" to Wire.VERSION, "name" to phoneName, "secret" to secret))
+                c.authorize(Message.of(if (secret == null) "link.hello" else "link.pair",
+                    "v" to Wire.VERSION, "name" to phoneName, "modules" to modules, "secret" to secret))
                 return c
             } catch (e: Throwable) {
                 raw.close()

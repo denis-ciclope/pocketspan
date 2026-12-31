@@ -6,7 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import java.net.Inet4Address
 import java.util.concurrent.Executors
 
-/** Ищет Mac в локальной сети. Найденный адрес — лишь подсказка, подлинность проверяет TLS. */
+/** Looks for the Mac on the local network. An address is only a hint: TLS proves who it is. */
 class Discovery(context: Context, private val onFound: (id: String, host: String, port: Int) -> Unit) {
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val executor = Executors.newSingleThreadExecutor()

@@ -2,8 +2,15 @@ import Foundation
 import PocketSpanCore
 import Security
 
-// pocketspan-testserver <файл.p12> <пароль>. Команды: pair [секунды], send <текст>, forget, quit.
-final class Memory: PeerStore { var peer: Peer? }
+// Server without a window, used only by automatic tests.
+// pocketspan-testserver <file.p12> <password>
+// Commands: pair [seconds], send <text>, module on|off, forget, quit.
+final class Memory: PeerStore, ModuleSettings {
+    var peer: Peer?
+    var off: Set<String> = []
+    func isEnabled(_ m: String) -> Bool { !off.contains(m) }
+    func setEnabled(_ m: String, _ on: Bool) { if on { off.remove(m) } else { off.insert(m) } }
+}
 
 func say(_ s: String) { print(s); fflush(stdout) }
 
@@ -13,9 +20,14 @@ var opts: [CFString: Any] = [kSecImportExportPassphrase: CommandLine.arguments[2
 if #available(macOS 15, *) { opts[kSecImportToMemoryOnly] = true }
 guard SecPKCS12Import(p12 as CFData, opts as CFDictionary, &items) == errSecSuccess,
       let first = (items as? [[CFString: Any]])?.first else { fatalError("p12") }
-let store = Memory()
-let server = LinkServer(identity: try Identity(first[kSecImportItemIdentity] as! SecIdentity),
-                        store: store, name: "Тест", port: 0, advertise: false)
+let memory = Memory()
+let queue = DispatchQueue(label: "pocketspan")
+let clipboard = ClipboardModule(queue: queue) { text, sensitive in
+    say("\(sensitive ? "SECRET" : "TEXT") \(Data(text.utf8).base64EncodedString())")
+}
+let server = LinkServer(identity: try Identity(first[kSecImportItemIdentity] as! SecIdentity), store: memory,
+                        name: "Тест", queue: queue, host: ModuleHost(modules: [clipboard], settings: memory),
+                        port: 0, advertise: false)
 server.onEvent = { e in
     switch e {
     case .listening: say("LISTENING")
@@ -24,7 +36,7 @@ server.onEvent = { e in
     case .disconnected: say("DISCONNECTED")
     case .paired: say("PAIRED")
     case .pairingEnded: say("PAIRING_ENDED")
-    case .text(let t, _): say("TEXT \(Data(t.utf8).base64EncodedString())")
+    case .modulesChanged: say("MODULES")
     }
 }
 server.start()
@@ -32,7 +44,8 @@ while let line = readLine() {
     let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
     switch parts.first {
     case "pair": say("URI \(server.beginPairing(ttl: Double(parts.dropFirst().first ?? "120")!)!.uri)")
-    case "send": server.send(text: parts[1], sensitive: false) { say("SENT \($0)") }
+    case "send": clipboard.send(parts[1], sensitive: false) { say("SENT \($0)") }
+    case "module": server.setModule("clipboard", enabled: parts[1] == "on")
     case "forget": server.forgetPeer()
     default: exit(0)
     }

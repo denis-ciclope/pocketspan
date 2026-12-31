@@ -3,22 +3,56 @@ import Security
 import Testing
 @testable import PocketSpanCore
 
-@Test func frameRoundTrip() throws {
-    let m = Message("text", id: "1", text: "Привет 👋\n\"x\"", sensitive: true)
-    let d = try Wire.encode(m)
-    let n = try #require(Wire.frameLength(d.prefix(4), authorized: true))
-    #expect(n == d.count - 4)
-    #expect(Wire.decode(Data(d.dropFirst(4))) == m)
+private func vectors(_ name: String) throws -> [[String: Any]] {
+    let dir = URL(fileURLWithPath: #filePath).appending(path: "../../../../test-vectors").standardized
+    let d = try Data(contentsOf: dir.appending(path: name))
+    return try #require(try JSONSerialization.jsonObject(with: d) as? [[String: Any]])
 }
 
-@Test func frameLimits() {
-    #expect(Wire.frameLength(Data([0xff, 0xff, 0xff, 0xff]), authorized: true) == nil)
-    #expect(Wire.frameLength(Data([0, 0, 0, 0]), authorized: true) == nil)
-    #expect(Wire.frameLength(Data([0, 0, 0x20, 0]), authorized: false) == nil)
-    #expect(Wire.frameLength(Data([0, 0, 0x20, 0]), authorized: true) == 0x2000)
+private func bytes(_ hex: String) -> Data {
+    let c = Array(hex)
+    return Data(stride(from: 0, to: c.count, by: 2).map { UInt8(String(c[$0...$0 + 1]), radix: 16)! })
 }
 
-@Test func unknownFrameTypeRejected() { #expect(Wire.decode(Data([9, 0x7b, 0x7d])) == nil) }
+/// Decodes a whole frame the way the server does.
+private func decode(_ d: Data, authorized: Bool) -> Message? {
+    guard let n = Wire.frameLength(d.prefix(4), authorized: authorized), d.count == n + 4 else { return nil }
+    return Wire.decode(Data(d.dropFirst(4)))
+}
+
+@Test func frameVectors() throws {
+    let all = try vectors("frames.json")
+    #expect(all.count > 10)
+    for v in all {
+        let name = v["name"] as! String
+        let got = decode(bytes(v["hex"] as! String), authorized: !(v["before_auth"] as! Bool))
+        guard let want = v["message"] as? [String: Any] else { #expect(got == nil, "\(name)"); continue }
+        let m = try #require(got, "\(name)")
+        #expect(NSDictionary(dictionary: m.fields) == NSDictionary(dictionary: want), "\(name)")
+        let again = try #require(decode(try Wire.encode(m), authorized: true), "\(name)")
+        #expect(NSDictionary(dictionary: again.fields) == NSDictionary(dictionary: want), "\(name)")
+    }
+}
+
+@Test func clipboardVectors() throws {
+    for v in try vectors("clipboard.json") {
+        let got = ClipboardModule.parse(Message(fields: v["message"] as! [String: Any])!)
+        let want = (v["accepted"] as? [String: Any]).map {
+            ClipboardModule.Incoming(id: $0["id"] as! String, text: $0["text"] as! String, sensitive: $0["sensitive"] as! Bool)
+        }
+        #expect(got == want, "\(v["name"]!)")
+    }
+}
+
+@Test func offerVectors() throws {
+    for v in try vectors("offers.json") {
+        guard let o = v["offer"] as? [String: Any] else { continue }
+        let offer = PairingOffer(hosts: o["hosts"] as! [String], port: UInt16(o["port"] as! Int),
+                                 fingerprint: bytes(o["fingerprint"] as! String), secret: bytes(o["secret"] as! String),
+                                 name: o["name"] as! String, expires: .now)
+        #expect(offer.uri == v["uri"] as! String)
+    }
+}
 
 @Test func base64url() {
     for n in 0..<40 {
@@ -35,7 +69,7 @@ import Testing
     let certKey = try #require(SecCertificateCopyKey(cert))
     #expect(SecKeyCopyExternalRepresentation(certKey, nil) as Data? ==
             SecKeyCopyExternalRepresentation(SecKeyCopyPublicKey(key)!, nil) as Data?)
-    // Подпись проверяет сама система: сертификат назначен своим же корнем.
+    // The system checks the signature: the certificate is made its own root.
     var trust: SecTrust?
     SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &trust)
     let t = try #require(trust)
@@ -43,4 +77,39 @@ import Testing
     var err: CFError?
     let ok = SecTrustEvaluateWithError(t, &err)
     #expect(ok, "\(String(describing: err))")
+}
+
+private final class Settings: ModuleSettings {
+    var off: Set<String> = []
+    func isEnabled(_ m: String) -> Bool { !off.contains(m) }
+    func setEnabled(_ m: String, _ on: Bool) { if on { off.remove(m) } else { off.insert(m) } }
+}
+
+private final class Probe: Module {
+    struct Broken: Error {}
+    let name: String, version = 1, permissions: [String] = [], messages: Set<String>
+    var log: [String] = [], send: ((Message) -> Void)?, broken = false
+    init(_ n: String) { name = n; messages = ["\(n).go"] }
+    func connected(peerVersion: Int, send: @escaping (Message) -> Void) { log.append("on\(peerVersion)"); self.send = send }
+    func disconnected() { log.append("off") }
+    func receive(_ m: Message) throws { if broken { throw Broken() }; log.append(m.t) }
+}
+
+@Test func moduleHostKeepsModulesApart() {
+    let a = Probe("a"), b = Probe("b"), settings = Settings()
+    var errors: [String] = [], sent: [String] = []
+    let host = ModuleHost(modules: [a, b], settings: settings) { errors.append("\($0) \($1)") }
+    host.connect(peerModules: ["a": 3, "c": 1]) { sent.append($0.t) }
+    #expect(a.log == ["on3"] && b.log.isEmpty)
+    host.receive(Message("b.go")); host.receive(Message("zzz.new"))
+    #expect(b.log.isEmpty)
+    host.receive(Message("link.modules", ["modules": ["a": 3, "b": 1]]))
+    a.broken = true
+    host.receive(Message("a.go")); host.receive(Message("b.go"))
+    #expect(errors == ["a Broken"] && b.log == ["on1", "b.go"])
+    host.setEnabled("b", false)
+    #expect(b.log.last == "off" && sent == ["link.modules"] && host.advertised == ["a": 1])
+    host.disconnect()
+    a.send?(Message("a.late"))
+    #expect(a.log.last == "off" && sent == ["link.modules"])
 }

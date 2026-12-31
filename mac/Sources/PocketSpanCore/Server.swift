@@ -7,12 +7,12 @@ public struct Peer: Codable, Equatable {
     public let name: String
 }
 
-/// Где хранится сопряжённый телефон. Отпечаток не секретный.
+/// Remembers the paired phone. The fingerprint is not a secret.
 public protocol PeerStore: AnyObject {
     var peer: Peer? { get set }
 }
 
-/// Принимает соединения телефона. Всё внутреннее состояние живёт на очереди `q`.
+/// Accepts the phone's connection. All state lives on `queue`, which the modules share.
 public final class LinkServer: @unchecked Sendable {
     public enum Event {
         case listening(port: UInt16)
@@ -21,10 +21,11 @@ public final class LinkServer: @unchecked Sendable {
         case disconnected
         case paired(name: String)
         case pairingEnded
-        case text(String, sensitive: Bool)
+        /// A module was turned on or off here or on the phone.
+        case modulesChanged
     }
 
-    /// Вызывается на внутренней очереди.
+    /// Called on `queue`.
     public var onEvent: ((Event) -> Void)?
 
     private final class Session {
@@ -41,7 +42,8 @@ public final class LinkServer: @unchecked Sendable {
         var failures = 0
     }
 
-    private let q = DispatchQueue(label: "pocketspan.server")
+    private let q: DispatchQueue
+    private let host: ModuleHost
     private let identity: Identity
     private let store: PeerStore
     private let name: String
@@ -52,21 +54,22 @@ public final class LinkServer: @unchecked Sendable {
     private var sessions: [ObjectIdentifier: Session] = [:]
     private var current: Session?
     private var pairing: Pairing?
-    private var waiting: [String: (Bool) -> Void] = [:]
     private var watchdog: DispatchSourceTimer?
 
-    public init(identity: Identity, store: PeerStore, name: String, port: UInt16 = 47321, advertise: Bool = true) {
+    public init(identity: Identity, store: PeerStore, name: String, queue: DispatchQueue, host: ModuleHost,
+                port: UInt16 = 47321, advertise: Bool = true) {
+        q = queue; self.host = host
         self.identity = identity; self.store = store; self.name = name
         preferredPort = port; self.advertise = advertise
     }
 
-    // MARK: Управление
+    // MARK: Control
 
     public func start() { q.async { self.listen(on: self.preferredPort) } }
 
     public func stop() { q.sync { self.shutdown() } }
 
-    /// После сна Mac старые соединения мертвы: открываем всё заново.
+    /// Old connections are dead after the Mac wakes up, so everything is opened again.
     public func restart() { q.async { self.shutdown(); self.listen(on: self.preferredPort) } }
 
     public func beginPairing(ttl: TimeInterval = 120) -> PairingOffer? {
@@ -94,18 +97,14 @@ public final class LinkServer: @unchecked Sendable {
         }
     }
 
-    /// `done(true)` — телефон подтвердил, что текст у него в буфере.
-    public func send(text: String, sensitive: Bool, done: @escaping (Bool) -> Void) {
-        q.async {
-            guard let s = self.current, text.utf8.count <= Wire.maxText else { return done(false) }
-            let id = UUID().uuidString
-            self.waiting[id] = done
-            self.send(Message("text", id: id, text: text, sensitive: sensitive), to: s)
-            self.q.asyncAfter(deadline: .now() + 5) { self.waiting.removeValue(forKey: id)?(false) }
-        }
+    public func setModule(_ name: String, enabled: Bool) {
+        q.async { self.host.setEnabled(name, enabled); self.onEvent?(.modulesChanged) }
     }
 
-    // MARK: Приём соединений
+    /// Whether the module is on at the phone. Nil while there is no connection.
+    public func phoneHas(_ module: String) -> Bool? { q.sync { host.peerHas(module) } }
+
+    // MARK: Accepting connections
 
     private func parameters() -> NWParameters {
         let tls = NWProtocolTLS.Options()
@@ -209,13 +208,12 @@ public final class LinkServer: @unchecked Sendable {
         s.conn.cancel()
         if current === s {
             current = nil
-            waiting.values.forEach { $0(false) }
-            waiting = [:]
+            host.disconnect()
             onEvent?(.disconnected)
         }
     }
 
-    // MARK: Чтение и ответы
+    // MARK: Reading and answering
 
     private func readHeader(_ s: Session) {
         s.conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] d, _, _, err in
@@ -233,23 +231,17 @@ public final class LinkServer: @unchecked Sendable {
 
     private func handle(_ m: Message, _ s: Session) {
         guard s.authorized else { return authorize(m, s) }
-        switch m.t {
-        case "text":
-            guard let id = m.id, let text = m.text, text.utf8.count <= Wire.maxText else { return }
-            onEvent?(.text(text, sensitive: m.sensitive ?? false))
-            send(Message("ack", id: id), to: s)
-        case "ack": if let id = m.id { waiting.removeValue(forKey: id)?(true) }
-        case "ping": send(Message("pong"), to: s)
-        default: break
-        }
+        if m.t == "link.ping" { return send(Message("link.pong"), to: s) }
+        host.receive(m)
+        if m.t == "link.modules" { onEvent?(.modulesChanged) }
     }
 
     private func authorize(_ m: Message, _ s: Session) {
-        guard m.v == Wire.version else { return refuse(s, "version") }
-        let phone = String((m.name ?? "Телефон").prefix(64))
+        guard let v = m.int("v"), v >= Wire.minVersion else { return refuse(s, "version") }
+        let phone = String((m.str("name") ?? "Phone").prefix(64))
         switch m.t {
-        case "pair":
-            guard pairingActive, let p = pairing, let given = m.secret.flatMap({ Data(base64url: $0) }),
+        case "link.pair":
+            guard pairingActive, let p = pairing, let given = m.str("secret").flatMap({ Data(base64url: $0) }),
                   Self.sameBytes(given, p.secret), let fp = s.fingerprint else {
                 pairing?.failures += 1
                 if let p = pairing, p.failures >= 5 { endPairing() }
@@ -258,24 +250,27 @@ public final class LinkServer: @unchecked Sendable {
             endPairing()
             store.peer = Peer(fingerprint: fp, name: phone)
             onEvent?(.paired(name: phone))
-            promote(s, phone, "paired")
-        case "hello":
+            promote(s, phone, "link.paired", m)
+        case "link.hello":
             guard let fp = s.fingerprint, store.peer?.fingerprint == fp else { return refuse(s, "not_paired") }
-            promote(s, phone, "welcome")
+            promote(s, phone, "link.welcome", m)
         default: close(s)
         }
     }
 
-    private func promote(_ s: Session, _ phone: String, _ reply: String) {
+    private func promote(_ s: Session, _ phone: String, _ reply: String, _ hello: Message) {
         s.authorized = true
         for other in sessions.values where other !== s && other.authorized { close(other) }
         current = s
-        send(Message(reply, v: Wire.version, name: name), to: s)
+        send(Message(reply, ["v": Wire.version, "name": name, "modules": host.advertised]), to: s)
+        host.connect(peerModules: hello.ints("modules") ?? [:]) { [weak self, weak s] in
+            if let self, let s { self.send($0, to: s) }
+        }
         onEvent?(.connected(name: phone))
     }
 
     private func refuse(_ s: Session, _ code: String) {
-        guard let d = try? Wire.encode(Message("error", code: code)) else { return close(s) }
+        guard let d = try? Wire.encode(Message("link.error", ["code": code])) else { return close(s) }
         s.conn.send(content: d, completion: .contentProcessed { [weak self] _ in self?.close(s) })
     }
 
@@ -284,7 +279,7 @@ public final class LinkServer: @unchecked Sendable {
         s.conn.send(content: d, completion: .contentProcessed { [weak self] e in if e != nil { self?.close(s) } })
     }
 
-    // MARK: Вспомогательное
+    // MARK: Helpers
 
     private var pairingActive: Bool { pairing.map { $0.expires > Date() } ?? false }
 

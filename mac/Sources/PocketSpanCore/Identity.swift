@@ -5,7 +5,7 @@ public struct IdentityError: Error, CustomStringConvertible {
     public let description: String
 }
 
-/// Ключ и самоподписанный сертификат этого Mac.
+/// This Mac's key and self-signed certificate.
 public struct Identity {
     public let identity: SecIdentity
     public let fingerprint: Data
@@ -13,14 +13,14 @@ public struct Identity {
     public init(_ identity: SecIdentity) throws {
         var cert: SecCertificate?
         guard SecIdentityCopyCertificate(identity, &cert) == errSecSuccess, let cert else {
-            throw IdentityError(description: "Не удалось прочитать сертификат")
+            throw IdentityError(description: "cannot read the certificate")
         }
         self.identity = identity
         fingerprint = (SecCertificateCopyData(cert) as Data).sha256
     }
 
-    /// Берёт ключ из связки ключей, а при первом запуске создаёт его.
-    /// macOS сама ставит меткой сертификата его CN, поэтому CN обязан совпадать с `label`.
+    /// Takes the key from the keychain, or creates it on the first launch.
+    /// macOS labels a certificate with its CN, so the CN has to be equal to `label`.
     public static func loadOrCreate(label: String) throws -> Identity {
         var found: CFTypeRef?
         let query: [CFString: Any] = [
@@ -31,7 +31,7 @@ public struct Identity {
         if status == errSecSuccess, let found {
             return try pair(found as! SecCertificate)
         }
-        guard status == errSecItemNotFound else { throw keychain("чтение", status) }
+        guard status == errSecItemNotFound else { throw keychain("read", status) }
         return try create(label: label)
     }
 
@@ -43,35 +43,35 @@ public struct Identity {
                                   kSecAttrIsExtractable: false] as [CFString: Any],
         ]
         guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &err) else {
-            throw IdentityError(description: "Не удалось создать ключ: \(err!.takeRetainedValue())")
+            throw IdentityError(description: "cannot create the key: \(err!.takeRetainedValue())")
         }
         let der = try selfSigned(key: key, name: label)
         guard let cert = SecCertificateCreateWithData(nil, der as CFData) else {
-            throw IdentityError(description: "Сертификат не читается")
+            throw IdentityError(description: "the certificate is not readable")
         }
         let add: [CFString: Any] = [kSecClass: kSecClassCertificate, kSecValueRef: cert, kSecAttrLabel: label]
         let st = SecItemAdd(add as CFDictionary, nil)
-        guard st == errSecSuccess else { throw keychain("запись", st) }
+        guard st == errSecSuccess else { throw keychain("write", st) }
         guard SecItemCopyMatching([kSecClass: kSecClassCertificate, kSecAttrLabel: label] as CFDictionary, nil) == errSecSuccess
-        else { throw IdentityError(description: "Сохранённый сертификат не находится") }
+        else { throw IdentityError(description: "the saved certificate is not found") }
         return try pair(cert)
     }
 
     private static func pair(_ cert: SecCertificate) throws -> Identity {
         var id: SecIdentity?
         let st = SecIdentityCreateWithCertificate(nil, cert, &id)
-        guard st == errSecSuccess, let id else { throw keychain("поиск ключа", st) }
+        guard st == errSecSuccess, let id else { throw keychain("find key", st) }
         return try Identity(id)
     }
 
     private static func keychain(_ what: String, _ st: OSStatus) -> IdentityError {
-        IdentityError(description: "Связка ключей, \(what): \(SecCopyErrorMessageString(st, nil) as String? ?? String(st))")
+        IdentityError(description: "keychain, \(what): \(SecCopyErrorMessageString(st, nil) as String? ?? String(st))")
     }
 
-    /// Собирает X.509-сертификат; подпись делает система.
+    /// Builds an X.509 certificate. The system makes the signature.
     static func selfSigned(key: SecKey, name: String) throws -> Data {
         guard let pub = SecKeyCopyPublicKey(key), let point = SecKeyCopyExternalRepresentation(pub, nil) as Data? else {
-            throw IdentityError(description: "Нет открытого ключа")
+            throw IdentityError(description: "no public key")
         }
         func tlv(_ tag: UInt8, _ parts: Data...) -> Data {
             let body = parts.reduce(Data(), +)
@@ -92,7 +92,7 @@ public struct Identity {
                       dn, tlv(0x30, ecP256, tlv(0x03, Data([0]), point)))
         var err: Unmanaged<CFError>?
         guard let sig = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, tbs as CFData, &err) as Data? else {
-            throw IdentityError(description: "Не удалось подписать сертификат: \(err!.takeRetainedValue())")
+            throw IdentityError(description: "cannot sign the certificate: \(err!.takeRetainedValue())")
         }
         return tlv(0x30, tbs, ecdsaSHA256, tlv(0x03, Data([0]), sig))
     }

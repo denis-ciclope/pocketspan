@@ -9,42 +9,52 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import android.util.Log
+import dev.pocketspan.core.ClipboardModule
 import dev.pocketspan.core.Connection
 import dev.pocketspan.core.Message
+import dev.pocketspan.core.ModuleHost
 import dev.pocketspan.core.Offer
 import dev.pocketspan.core.Refused
+import dev.pocketspan.core.SendResult
 import dev.pocketspan.core.hex
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
+/** What the screen shows about one module. [onMac] is null while there is no connection. */
+data class ModuleRow(val name: String, val enabled: Boolean, val onMac: Boolean?, val missingPermission: Boolean)
+
 data class LinkState(
     val macName: String? = null, val connected: Boolean = false, val pairing: Boolean = false, val note: String = "",
-)
+    val modules: List<ModuleRow> = emptyList(),
+) {
+    val canSendText get() = modules.any { it.name == "clipboard" && it.enabled && it.onMac == true }
+}
 
-/** Держит связь с Mac, пока приложение свёрнуто. */
+/** Keeps the link to the Mac while the app is in the background. */
 class LinkService : Service() {
     private lateinit var store: Store
     private lateinit var discovery: Discovery
-    private val main = Handler(Looper.getMainLooper())
-    private val sender = Executors.newSingleThreadExecutor()
-    private val pinger = Executors.newSingleThreadScheduledExecutor()
+    private lateinit var clipboard: ClipboardModule
+    private lateinit var host: ModuleHost
+    /** Owns [host]: modules are only touched here. */
+    private val worker = Executors.newSingleThreadScheduledExecutor()
     private val wake = LinkedBlockingQueue<Unit>(1)
 
     @Volatile private var running = true
@@ -52,7 +62,6 @@ class LinkService : Service() {
     @Volatile private var link: Connection? = null
     @Volatile private var offer: Offer? = null
     @Volatile private var found: Pair<String, Int>? = null
-    @Volatile private var pendingAck: String? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { wifi = network; nudge() }
@@ -65,22 +74,32 @@ class LinkService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
         store = Store(this)
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Связь с Mac", NotificationManager.IMPORTANCE_LOW))
+        val system = getSystemService(ClipboardManager::class.java)
+        clipboard = ClipboardModule(
+            later = { ms, block -> onWorker(ms, block) },
+            apply = { text, _ ->
+                system.setPrimaryClip(ClipData.newPlainText("PocketSpan", text))
+                note(getString(R.string.note_received, time()))
+            },
+        )
+        host = ModuleHost(listOf(clipboard), store) { module, error -> Log.w("PocketSpan", "module $module: $error") }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, getString(R.string.channel_link), NotificationManager.IMPORTANCE_LOW))
         startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         state.update { it.copy(macName = store.mac?.name) }
-        discovery = Discovery(this) { id, host, port ->
-            if (store.mac?.fingerprint?.copyOf(8)?.hex() == id && found != host to port) {
-                found = host to port
+        discovery = Discovery(this) { id, address, port ->
+            if (store.mac?.fingerprint?.copyOf(8)?.hex() == id && found != address to port) {
+                found = address to port
                 nudge()
             }
         }
         getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkCallback)
-        pinger.scheduleWithFixedDelay({ trySend(Message.of("ping")) }, 30, 30, TimeUnit.SECONDS)
+        worker.scheduleWithFixedDelay({ link?.let { trySend(it, Message.of("link.ping")) } }, 30, 30, TimeUnit.SECONDS)
+        instance = this
+        onWorker { showModules() }
         thread(name = "pocketspan-link") { loop() }
     }
 
@@ -93,15 +112,18 @@ class LinkService : Service() {
         discovery.stop()
         link?.close()
         nudge()
-        sender.shutdown()
-        pinger.shutdownNow()
+        worker.shutdownNow()
         state.update { it.copy(connected = false) }
         super.onDestroy()
     }
 
     private fun nudge() { wake.offer(Unit) }
 
-    // --- Связь: один поток подключается, читает и переподключается ---
+    private fun onWorker(delayMs: Long = 0, block: () -> Unit) {
+        try { worker.schedule(block, delayMs, TimeUnit.MILLISECONDS) } catch (_: RejectedExecutionException) {}
+    }
+
+    // One thread connects, reads and reconnects.
 
     private fun loop() {
         var pause = 1L
@@ -119,31 +141,35 @@ class LinkService : Service() {
             if (store.mac == null) wake.take()
             else {
                 discovery.start()
-                // Новая сеть или найденный Mac прерывают ожидание сразу.
+                // A new network or a found Mac ends the wait at once.
                 pause = if (wake.poll(pause, TimeUnit.SECONDS) != null) 1 else (pause * 2).coerceAtMost(60)
             }
         }
     }
 
-    private fun sockets(): SocketFactory = wifi?.socketFactory ?: SocketFactory.getDefault()
+    private fun open(address: String, port: Int, fingerprint: ByteArray, secret: String? = null) =
+        Connection.open(address, port, fingerprint, Identity.keys(), Build.MODEL, host.advertised, secret,
+            wifi?.socketFactory ?: SocketFactory.getDefault())
 
     private fun pair(o: Offer): Connection? {
-        state.update { it.copy(pairing = true, note = "Подключаюсь…") }
-        var error = "Mac не отвечает. Проверьте, что телефон и Mac в одной сети Wi-Fi"
+        state.update { it.copy(pairing = true) }
+        note(getString(R.string.note_connecting))
+        var error = R.string.error_no_answer
         try {
-            for (host in o.hosts) try {
-                val c = Connection.open(host, o.port, o.fingerprint, Identity.keys(), Build.MODEL, o.secret, sockets())
-                store.mac = Mac(o.fingerprint, c.macName, listOf(host) + (o.hosts - host), o.port)
-                state.update { it.copy(macName = c.macName, note = "Сопряжено") }
+            for (address in o.hosts) try {
+                val c = open(address, o.port, o.fingerprint, o.secret)
+                store.mac = Mac(o.fingerprint, c.peerName, listOf(address) + (o.hosts - address), o.port)
+                state.update { it.copy(macName = c.peerName) }
+                note(getString(R.string.note_paired))
                 return c
             } catch (e: Refused) {
-                error = if (e.code == "version") "Обновите PocketSpan на обоих устройствах" else "Код устарел. Покажите новый на Mac"
+                error = if (e.code == "version") R.string.error_version else R.string.error_code_expired
                 break
             } catch (_: javax.net.ssl.SSLException) {
-                error = "Mac не прошёл проверку или код устарел. Покажите новый код"
+                error = R.string.error_check_failed
             } catch (_: IOException) {
             }
-            state.update { it.copy(note = error) }
+            note(getString(error))
             return null
         } finally {
             offer = null
@@ -153,14 +179,17 @@ class LinkService : Service() {
 
     private fun reconnect(m: Mac): Connection? {
         val places = (listOfNotNull(found) + m.hosts.map { it to m.port }).distinct()
-        for ((host, port) in places) {
+        for ((address, port) in places) {
             if (!running || offer != null) return null
             try {
-                val c = Connection.open(host, port, m.fingerprint, Identity.keys(), Build.MODEL, sockets = sockets())
-                store.mac = Mac(m.fingerprint, c.macName, (listOf(host) + m.hosts).distinct().take(5), port)
+                val c = open(address, port, m.fingerprint)
+                store.mac = Mac(m.fingerprint, c.peerName, (listOf(address) + m.hosts).distinct().take(5), port)
                 return c
             } catch (e: Refused) {
-                if (e.code == "not_paired") state.update { it.copy(note = "Mac забыл этот телефон. Отсканируйте код заново") }
+                when (e.code) {
+                    "not_paired" -> note(getString(R.string.error_not_paired))
+                    "version" -> note(getString(R.string.error_version))
+                }
             } catch (_: IOException) {
             }
         }
@@ -169,54 +198,44 @@ class LinkService : Service() {
 
     private fun serve(c: Connection) {
         link = c
-        setConnected(true, c.macName)
+        onWorker { host.connect(c.peerModules) { trySend(c, it) }; showModules() }
+        setConnected(true, c.peerName)
         try {
             while (running) {
                 val m = c.read()
-                when (m.t) {
-                    "text" -> receive(c, m)
-                    "ack" -> if (m.str("id") == pendingAck) {
-                        pendingAck = null
-                        state.update { it.copy(note = "Отправлено в ${time()}") }
-                    }
-                }
+                onWorker { host.receive(m); if (m.t == "link.modules") showModules() }
             }
         } catch (_: IOException) {
         } finally {
             link = null
             c.close()
-            setConnected(false, c.macName)
+            onWorker { host.disconnect(); showModules() }
+            setConnected(false, c.peerName)
         }
     }
 
-    private fun receive(c: Connection, m: Message) {
-        val text = m.str("text") ?: return
-        main.post {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PocketSpan", text))
-            state.update { it.copy(note = "Получен текст в ${time()}, он в буфере") }
-            sender.execute { trySend(Message.of("ack", "id" to m.str("id")), c) }
+    private fun trySend(c: Connection, m: Message) = try { c.send(m) } catch (_: IOException) { c.close() }
+
+    // Screen and notification.
+
+    private fun sendText(text: String) = onWorker {
+        note(getString(R.string.note_sending))
+        clipboard.send(text, sensitive = false) {
+            note(when (it) {
+                SendResult.SENT -> getString(R.string.note_sent, time())
+                SendResult.UNAVAILABLE -> getString(R.string.note_unavailable)
+                SendResult.TOO_LONG -> getString(R.string.note_too_long)
+                SendResult.NO_ANSWER -> getString(R.string.note_no_answer)
+            })
         }
     }
 
-    private fun trySend(m: Message, c: Connection? = link): Boolean = try {
-        c?.send(m)
-        c != null
-    } catch (_: IOException) {
-        c?.close()
-        false
-    }
-
-    private fun sendText(text: String) {
-        val id = UUID.randomUUID().toString()
-        state.update { it.copy(note = "Отправляю…") }
-        sender.execute {
-            pendingAck = id
-            val m = Message.of("text", "id" to id, "text" to text, "sensitive" to false)
-            if (!trySend(m)) state.update { it.copy(note = "Нет связи с Mac") }
-            else pinger.schedule({
-                if (pendingAck == id) { pendingAck = null; state.update { it.copy(note = "Mac не подтвердил получение") } }
-            }, 5, TimeUnit.SECONDS)
+    private fun showModules() {
+        val rows = host.modules.map { m ->
+            ModuleRow(m.name, host.isEnabled(m.name), host.peerHas(m.name),
+                m.permissions.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
         }
+        state.update { it.copy(modules = rows) }
     }
 
     private fun setConnected(on: Boolean, name: String) {
@@ -226,7 +245,7 @@ class LinkService : Service() {
 
     private fun notification(): Notification = Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat)
-        .setContentTitle(if (state.value.connected) "Подключено к Mac" else "Жду Mac")
+        .setContentTitle(getString(if (state.value.connected) R.string.notification_connected else R.string.notification_waiting))
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .setOngoing(true).build()
 
@@ -237,16 +256,20 @@ class LinkService : Service() {
         @Volatile private var instance: LinkService? = null
         val state = MutableStateFlow(LinkState())
 
+        fun note(s: String) = state.update { it.copy(note = s) }
+
         fun start(context: Context) { context.startForegroundService(Intent(context, LinkService::class.java)) }
 
         fun pair(o: Offer) = instance?.run { offer = o; link?.close(); nudge() }
 
         fun send(text: String) { instance?.sendText(text) }
 
+        fun setModule(name: String, on: Boolean) = instance?.run { onWorker { host.setEnabled(name, on); showModules() } }
+
         fun forget() = instance?.run {
             store.mac = null
             found = null
-            state.update { LinkState(note = "Mac забыт") }
+            state.update { it.copy(macName = null, note = getString(R.string.note_forgotten)) }
             discovery.stop()
             link?.close()
         }

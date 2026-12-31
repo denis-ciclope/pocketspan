@@ -1,0 +1,65 @@
+[
+  {
+    "name": "normal",
+    "uri": "pocketspan://pair?v=2&h=192.0.2.1,198.51.100.7&p=47321&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=Mac",
+    "offer": {
+      "hosts": [
+        "192.0.2.1",
+        "198.51.100.7"
+      ],
+      "port": 47321,
+      "fingerprint": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "secret": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "name": "Mac"
+    }
+  },
+  {
+    "name": "name with spaces and Cyrillic",
+    "uri": "pocketspan://pair?v=2&h=192.0.2.1,198.51.100.7&p=47321&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=%D0%9C%D0%BE%D0%B9%20Mac",
+    "offer": {
+      "hosts": [
+        "192.0.2.1",
+        "198.51.100.7"
+      ],
+      "port": 47321,
+      "fingerprint": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "secret": "e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "name": "Мой Mac"
+    }
+  },
+  {
+    "name": "web address",
+    "uri": "https://example.com",
+    "offer": null
+  },
+  {
+    "name": "empty",
+    "uri": "",
+    "offer": null
+  },
+  {
+    "name": "old protocol",
+    "uri": "pocketspan://pair?v=1&h=192.0.2.1,198.51.100.7&p=47321&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=Mac",
+    "offer": null
+  },
+  {
+    "name": "other scheme",
+    "uri": "other://pair?v=2&h=192.0.2.1,198.51.100.7&p=47321&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=Mac",
+    "offer": null
+  },
+  {
+    "name": "short fingerprint",
+    "uri": "pocketspan://pair?v=2&h=192.0.2.1,198.51.100.7&p=47321&f=AAAA&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=Mac",
+    "offer": null
+  },
+  {
+    "name": "bad port",
+    "uri": "pocketspan://pair?v=2&h=192.0.2.1,198.51.100.7&p=70000&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8&n=Mac",
+    "offer": null
+  },
+  {
+    "name": "no secret",
+    "uri": "pocketspan://pair?v=2&h=192.0.2.1,198.51.100.7&p=47321&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&n=Mac",
+    "offer": null
+  }
+]

@@ -12,11 +12,13 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.Base64
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
 import kotlin.concurrent.thread
 
-/** Настоящий код телефона против настоящего кода Mac. Путь к серверу: POCKETSPAN_TESTSERVER. */
+/** The real phone code against the real Mac code. POCKETSPAN_TESTSERVER is the path to the server. */
 class LinkTest {
     private val dir = Files.createTempDirectory("pocketspan").toFile()
     private val lines = LinkedBlockingQueue<String>()
@@ -61,7 +63,7 @@ class LinkTest {
 
     private fun await(prefix: String): String {
         while (true) {
-            val l = lines.poll(8, SECONDS) ?: throw AssertionError("нет ответа $prefix")
+            val l = lines.poll(8, SECONDS) ?: throw AssertionError("no answer: $prefix")
             if (l.startsWith(prefix)) return l.removePrefix(prefix).trim()
         }
     }
@@ -69,29 +71,29 @@ class LinkTest {
     private fun offer(ttl: Double = 120.0): Offer { tell("pair $ttl"); return Offer.parse(await("URI"))!! }
 
     private fun connect(o: Offer, k: SingleKey, secret: String? = null, fp: ByteArray = o.fingerprint) =
-        Connection.open("127.0.0.1", o.port, fp, k, "Pixel", secret).also { open += it }
+        Connection.open("127.0.0.1", o.port, fp, k, "Pixel", mapOf("clipboard" to 1), secret).also { open += it }
 
     private fun rejected(what: String, f: () -> Unit) {
         try { f() } catch (_: IOException) { return }
-        fail("Должно быть отклонено: $what")
+        fail("must be rejected: $what")
     }
 
     @Test fun pairThenTextBothWays() {
         val o = offer(); val k = phone("a")
         val c = connect(o, k, o.secret)
-        assertEquals("Тест", c.macName)
+        assertEquals("Тест", c.peerName)
         await("CONNECTED")
         val text = "Привет, Mac! 👋\nстрока \"2\" \\ " + "я".repeat(200_000)
-        c.send(Message.of("text", "id" to "1", "text" to text))
+        c.send(Message.of("clipboard.set", "id" to "1", "text" to text))
         assertEquals(text, String(Base64.getDecoder().decode(await("TEXT"))))
         assertEquals("1", c.read().str("id"))
         tell("send Привет, телефон")
         val m = c.read()
         assertEquals("Привет, телефон", m.str("text"))
-        c.send(Message.of("ack", "id" to m.str("id")))
-        assertEquals("true", await("SENT"))
-        c.send(Message.of("ping"))
-        assertEquals("pong", c.read().t)
+        c.send(Message.of("clipboard.ack", "id" to m.str("id")))
+        assertEquals("sent", await("SENT"))
+        c.send(Message.of("link.ping"))
+        assertEquals("link.pong", c.read().t)
     }
 
     @Test fun reconnectWithoutSecret() {
@@ -106,35 +108,35 @@ class LinkTest {
         val o = offer()
         connect(o, phone("a"), o.secret)
         val b = phone("b")
-        rejected("чужой телефон") { connect(o, b) }
-        rejected("повторный секрет") { connect(o, b, o.secret) }
+        rejected("stranger") { connect(o, b) }
+        rejected("used secret") { connect(o, b, o.secret) }
         offer()
-        rejected("чужой телефон без секрета при открытом сопряжении") { connect(o, b) }
+        rejected("stranger without a secret while pairing is open") { connect(o, b) }
     }
 
     @Test fun expiredSecretIsRejected() {
         val o = offer(0.3)
         await("PAIRING_ENDED")
-        rejected("просроченный секрет") { connect(o, phone("a"), o.secret) }
+        rejected("expired secret") { connect(o, phone("a"), o.secret) }
     }
 
     @Test fun fiveWrongSecretsCloseThePairing() {
         val o = offer(); val k = phone("a")
-        repeat(5) { rejected("неверный секрет") { connect(o, k, ByteArray(32).b64()) } }
-        rejected("верный секрет после пяти ошибок") { connect(o, k, o.secret) }
+        repeat(5) { rejected("wrong secret") { connect(o, k, ByteArray(32).b64()) } }
+        rejected("right secret after five mistakes") { connect(o, k, o.secret) }
     }
 
     @Test fun wrongMacIsRejectedByPhone() {
         val o = offer(); val k = phone("a")
-        rejected("чужой Mac") { connect(o, k, o.secret, ByteArray(32)) }
-        connect(o, k, o.secret) // секрет не ушёл чужому Mac и ещё действует
+        rejected("another Mac") { connect(o, k, o.secret, ByteArray(32)) }
+        connect(o, k, o.secret) // the secret did not reach the other Mac and still works
     }
 
     @Test fun forgottenPhoneIsRejected() {
         val o = offer(); val k = phone("a")
         connect(o, k, o.secret)
         await("CONNECTED"); tell("forget"); await("DISCONNECTED")
-        rejected("забытый телефон") { connect(o, k) }
+        rejected("forgotten phone") { connect(o, k) }
     }
 
     @Test fun clientWithoutCertificateIsRejected() {
@@ -142,14 +144,51 @@ class LinkTest {
         val none = object : javax.net.ssl.X509KeyManager by phone("a") {
             override fun chooseClientAlias(t: Array<String>?, i: Array<java.security.Principal>?, s: java.net.Socket?): String? = null
         }
-        rejected("клиент без сертификата") {
-            open += Connection.open("127.0.0.1", o.port, o.fingerprint, none, "x", o.secret)
+        rejected("client without a certificate") {
+            open += Connection.open("127.0.0.1", o.port, o.fingerprint, none, "x", emptyMap(), o.secret)
         }
     }
 
-    @Test fun badCodesAreIgnored() {
-        listOf("https://example.com", "pocketspan://pair?v=1", "", "pocketspan://pair?v=2&h=1.2.3.4&p=1&f=AA&s=x").forEach {
-            assertNull(Offer.parse(it))
+    /** The module code of both sides together, including switching it off. */
+    @Test fun clipboardModuleWorksAndCanBeTurnedOff() {
+        val o = offer(); val c = connect(o, phone("a"), o.secret)
+        val worker = Executors.newSingleThreadScheduledExecutor()
+        val got = LinkedBlockingQueue<String>(); val results = LinkedBlockingQueue<SendResult>()
+        val clip = ClipboardModule({ ms, f -> worker.schedule(f, ms, MILLISECONDS) }, { t, _ -> got.put(t) })
+        val off = mutableSetOf<String>()
+        val host = ModuleHost(listOf(clip), object : ModuleSettings {
+            override fun isEnabled(module: String) = module !in off
+            override fun setEnabled(module: String, on: Boolean) { if (on) off -= module else off += module }
+        })
+        val seen = LinkedBlockingQueue<String>()
+        worker.submit { host.connect(c.peerModules) { c.send(it) } }.get()
+        thread(isDaemon = true) {
+            try { while (true) { val m = c.read(); worker.submit { host.receive(m); seen.put(m.t) } } } catch (_: Exception) {}
         }
+        fun send(s: String): SendResult? { worker.submit { clip.send(s, true) { results.put(it) } }; return results.poll(8, SECONDS) }
+        try {
+            assertEquals(SendResult.SENT, send("пароль"))
+            assertEquals("пароль", String(Base64.getDecoder().decode(await("SECRET"))))
+            tell("send hello"); assertEquals("hello", got.poll(8, SECONDS)); assertEquals("sent", await("SENT"))
+            assertEquals(SendResult.TOO_LONG, send("x".repeat(ClipboardModule.MAX_BYTES + 1)))
+
+            tell("module off")
+            while (seen.poll(8, SECONDS)!! != "link.modules") Unit
+            assertEquals(SendResult.UNAVAILABLE, send("nobody listens"))
+            tell("module on")
+            while (seen.poll(8, SECONDS)!! != "link.modules") Unit
+            assertEquals(SendResult.SENT, send("again"))
+
+            await("MODULES"); await("MODULES")
+            worker.submit { host.setEnabled("clipboard", false) }.get()
+            await("MODULES"); tell("send hello")
+            assertEquals("unavailable", await("SENT"))
+        } finally { worker.shutdownNow() }
+    }
+
+    @Test fun refusalHasAReason() {
+        val o = offer()
+        val e = assertThrows(Refused::class.java) { connect(o, phone("a"), "AAAA") }
+        assertEquals("bad_secret", e.code)
     }
 }

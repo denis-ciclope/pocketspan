@@ -43,7 +43,9 @@ class Message(val t: String, val fields: JsonObject) {
 
 /** Message framing, see docs/PROTOCOL.md. */
 object Wire {
-    const val VERSION = 1
+    const val VERSION = 2
+    /** The oldest protocol this program still talks to. */
+    const val MIN_VERSION = 2
     const val MAX_FRAME = 4 * 1024 * 1024
     const val MAX_FRAME_BEFORE_AUTH = 4096
     private const val JSON_FRAME = 1
@@ -87,7 +89,7 @@ class Offer(val hosts: List<String>, val port: Int, val fingerprint: ByteArray, 
             val fp = Base64.getUrlDecoder().decode(q.getValue("f"))
             val hosts = q.getValue("h").split(",").filter { Regex("""\d{1,3}(\.\d{1,3}){3}""").matches(it) }
             val port = q.getValue("p").toInt()
-            if (u.scheme == "pocketspan" && u.host == "pair" && q["v"] == "1" && fp.size == 32 && port in 1..65535)
+            if (u.scheme == "pocketspan" && u.host == "pair" && (q["v"]?.toInt() ?: 0) >= Wire.MIN_VERSION && fp.size == 32 && port in 1..65535)
                 Offer(hosts, port, fp, q.getValue("s"), q["n"] ?: "Mac")
             else null
         } catch (_: Exception) {

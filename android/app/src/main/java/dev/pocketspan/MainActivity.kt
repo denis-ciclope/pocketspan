@@ -1,6 +1,5 @@
 package dev.pocketspan
 
-import dev.pocketspan.core.Offer
 import android.Manifest
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -10,17 +9,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import kotlinx.coroutines.flow.update
+import dev.pocketspan.core.Offer
 
 class MainActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -38,49 +41,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun note(s: String) = LinkService.state.update { it.copy(note = s) }
-
     private fun scan() {
         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(this, options).startScan()
             .addOnSuccessListener { code ->
                 val offer = code.rawValue?.let(Offer::parse)
-                if (offer == null) note("Это не код PocketSpan") else LinkService.pair(offer)
+                if (offer == null) LinkService.note(getString(R.string.error_not_our_code)) else LinkService.pair(offer)
             }
-            .addOnFailureListener { note("Сканер не запустился. Он загружается при первом запуске, попробуйте через минуту") }
+            .addOnFailureListener { LinkService.note(getString(R.string.error_scanner)) }
     }
 }
 
 @Composable
 private fun Screen(scan: () -> Unit) {
     val s by LinkService.state.collectAsStateWithLifecycle()
-    // remember, а не rememberSaveable: введённый текст не должен попадать на диск.
+    // remember, not rememberSaveable: the typed text must not reach the disk.
     var text by remember { mutableStateOf("") }
     Column(
         Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("PocketSpan", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
         Text(
             when {
-                s.connected -> "Подключено: ${s.macName}"
-                s.macName != null -> "Нет связи с ${s.macName}"
-                else -> "Mac не сопряжён"
+                s.connected -> stringResource(R.string.status_connected, s.macName ?: "Mac")
+                s.macName != null -> stringResource(R.string.status_no_link, s.macName!!)
+                else -> stringResource(R.string.status_not_paired)
             },
             style = MaterialTheme.typography.titleMedium,
             color = if (s.connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (s.note.isNotEmpty()) Text(s.note)
         if (s.macName != null) {
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Текст для Mac") }, minLines = 3)
-            Button({ LinkService.send(text) }, Modifier.fillMaxWidth(), enabled = s.connected && text.isNotEmpty()
-                && text.toByteArray().size <= 1024 * 1024) { Text("Отправить на Mac") }
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.text_label)) }, minLines = 3)
+            Button({ LinkService.send(text) }, Modifier.fillMaxWidth(), enabled = s.canSendText && text.isNotEmpty()) {
+                Text(stringResource(R.string.send))
+            }
         }
-        Spacer(Modifier.height(8.dp))
-        if (s.macName == null) Button(scan, Modifier.fillMaxWidth(), enabled = !s.pairing) { Text("Сканировать код") }
+        if (s.macName == null) Button(scan, Modifier.fillMaxWidth(), enabled = !s.pairing) { Text(stringResource(R.string.scan)) }
         else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(scan, enabled = !s.pairing) { Text("Сканировать код заново") }
-            TextButton({ LinkService.forget() }) { Text("Забыть Mac") }
+            OutlinedButton(scan, enabled = !s.pairing) { Text(stringResource(R.string.scan_again)) }
+            TextButton({ LinkService.forget() }) { Text(stringResource(R.string.forget)) }
         }
+        HorizontalDivider()
+        Text(stringResource(R.string.modules), style = MaterialTheme.typography.titleMedium)
+        s.modules.forEach { ModuleSwitch(it) }
+    }
+}
+
+@Composable
+private fun ModuleSwitch(m: ModuleRow) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(m.enabled, role = Role.Switch) { LinkService.setModule(m.name, it) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (m.name == "clipboard") stringResource(R.string.module_clipboard) else m.name)
+            val hint = when {
+                m.enabled && m.missingPermission -> R.string.module_needs_permission
+                m.enabled && m.onMac == false -> R.string.module_off_on_mac
+                else -> null
+            }
+            if (hint != null) Text(stringResource(hint), style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(m.enabled, onCheckedChange = null)
     }
 }

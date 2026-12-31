@@ -1,0 +1,101 @@
+[
+  {
+    "name": "plain",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": "hi",
+      "sensitive": false
+    },
+    "accepted": {
+      "id": "a",
+      "text": "hi",
+      "sensitive": false
+    }
+  },
+  {
+    "name": "secret",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": "hi",
+      "sensitive": true
+    },
+    "accepted": {
+      "id": "a",
+      "text": "hi",
+      "sensitive": true
+    }
+  },
+  {
+    "name": "sensitive left out",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": "hi"
+    },
+    "accepted": {
+      "id": "a",
+      "text": "hi",
+      "sensitive": false
+    }
+  },
+  {
+    "name": "empty text",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": ""
+    },
+    "accepted": {
+      "id": "a",
+      "text": "",
+      "sensitive": false
+    }
+  },
+  {
+    "name": "no id",
+    "message": {
+      "t": "clipboard.set",
+      "text": "hi"
+    },
+    "accepted": null
+  },
+  {
+    "name": "no text",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a"
+    },
+    "accepted": null
+  },
+  {
+    "name": "text is a number",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": 5
+    },
+    "accepted": null
+  },
+  {
+    "name": "sensitive is a string",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": "hi",
+      "sensitive": "yes"
+    },
+    "accepted": null
+  },
+  {
+    "name": "sensitive is a number",
+    "message": {
+      "t": "clipboard.set",
+      "id": "a",
+      "text": "hi",
+      "sensitive": 1
+    },
+    "accepted": null
+  }
+]

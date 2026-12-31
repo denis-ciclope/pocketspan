@@ -1,49 +1,61 @@
 import CryptoKit
 import Foundation
 
-public enum Wire {
-    public static let version = 1
-    public static let maxFrame = 4 * 1024 * 1024
-    public static let maxFrameBeforeAuth = 4096
-    public static let maxText = 1024 * 1024
-    static let jsonFrame: UInt8 = 1
+/// One protocol message. A field of the wrong type reads as nil.
+public struct Message {
+    public let t: String
+    public let fields: [String: Any]
 
-    public static func encode(_ m: Message) throws -> Data {
-        let body = try JSONEncoder().encode(m)
-        var n = UInt32(body.count + 1).bigEndian
-        var out = Data(bytes: &n, count: 4)
-        out.append(jsonFrame)
-        out.append(body)
-        return out
+    public init(_ t: String, _ values: [String: Any] = [:]) {
+        self.t = t
+        fields = values.merging(["t": t]) { $1 }
     }
 
-    /// Возвращает nil, если длина недопустима.
+    init?(fields: [String: Any]) {
+        guard let t = fields["t"] as? String else { return nil }
+        self.t = t; self.fields = fields
+    }
+
+    public func str(_ name: String) -> String? { fields[name] as? String }
+    public func int(_ name: String) -> Int? { Self.int(fields[name]) }
+    public func bool(_ name: String) -> Bool? { fields[name].flatMap { Self.isBool($0) ? $0 as? Bool : nil } }
+    /// Reads an object of numbers, such as `modules`.
+    public func ints(_ name: String) -> [String: Int]? {
+        (fields[name] as? [String: Any])?.compactMapValues(Self.int)
+    }
+
+    private static func int(_ v: Any?) -> Int? { v.flatMap { isBool($0) ? nil : $0 as? Int } }
+    /// Foundation reads JSON `true` and `1` as the same kind of object, so they are told apart here.
+    private static func isBool(_ v: Any) -> Bool { CFGetTypeID(v as CFTypeRef) == CFBooleanGetTypeID() }
+}
+
+/// Message framing, see docs/PROTOCOL.md.
+public enum Wire {
+    public static let version = 2
+    /// The oldest protocol this program still talks to.
+    public static let minVersion = 2
+    static let maxFrame = 4 * 1024 * 1024
+    static let maxFrameBeforeAuth = 4096
+    private static let jsonFrame: UInt8 = 1
+
+    static func encode(_ m: Message) throws -> Data {
+        let body = try JSONSerialization.data(withJSONObject: m.fields)
+        var n = UInt32(body.count + 1).bigEndian
+        return Data(bytes: &n, count: 4) + [jsonFrame] + body
+    }
+
+    /// Returns nil if the length is not allowed.
     static func frameLength(_ header: Data, authorized: Bool) -> Int? {
         guard header.count == 4 else { return nil }
         let n = header.reduce(0) { $0 << 8 | Int($1) }
         return n >= 2 && n <= (authorized ? maxFrame : maxFrameBeforeAuth) ? n : nil
     }
 
+    /// `frame` is everything after the length.
     static func decode(_ frame: Data) -> Message? {
-        guard frame.first == jsonFrame else { return nil }
-        return try? JSONDecoder().decode(Message.self, from: Data(frame.dropFirst()))
-    }
-}
-
-public struct Message: Codable, Equatable {
-    public var t: String
-    public var v: Int?
-    public var id: String?
-    public var text: String?
-    public var sensitive: Bool?
-    public var secret: String?
-    public var name: String?
-    public var code: String?
-
-    public init(_ t: String, v: Int? = nil, id: String? = nil, text: String? = nil, sensitive: Bool? = nil,
-                secret: String? = nil, name: String? = nil, code: String? = nil) {
-        self.t = t; self.v = v; self.id = id; self.text = text; self.sensitive = sensitive
-        self.secret = secret; self.name = name; self.code = code
+        guard frame.first == jsonFrame, let text = String(data: frame.dropFirst(), encoding: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return nil }
+        return Message(fields: o)
     }
 }
 
@@ -61,7 +73,7 @@ public extension Data {
     var sha256: Data { Data(SHA256.hash(data: self)) }
 }
 
-/// Одноразовое приглашение к сопряжению, которое показывается QR-кодом.
+/// A one-time invitation to pair, shown as a QR code.
 public struct PairingOffer: Equatable {
     public let hosts: [String]
     public let port: UInt16

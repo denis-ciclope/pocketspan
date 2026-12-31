@@ -1,58 +1,76 @@
-# Протокол PocketSpan, версия 1
+# PocketSpan protocol, version 2
 
-Mac слушает TCP-порт (обычно 47321), телефон подключается сам.
+The computer listens on a TCP port (usually 47321) and the phone connects to it.
+Shared examples of valid and invalid data are in [test-vectors](../test-vectors). Every app has to agree with them.
 
-## Шифрование и проверка сторон
+## Encryption and identity
 
-- Только TLS 1.3. Возобновление сессий выключено, поэтому сертификаты проверяются при каждом подключении.
-- У каждой стороны свой самоподписанный сертификат с ключом P-256: на Mac ключ в Keychain, на телефоне в Android Keystore.
-- **Отпечаток** — SHA-256 от всего сертификата в формате DER.
-- Телефон принимает только Mac с сохранённым отпечатком (или с отпечатком из QR-кода во время сопряжения).
-- Mac требует сертификат клиента и принимает только отпечаток сопряжённого телефона. Пока открыто окно сопряжения, Mac допускает незнакомый сертификат, но от него принимается единственное сообщение — `pair`.
+- TLS 1.3 only. Session resumption is off, so certificates are checked on every connection.
+- Each side has its own self-signed certificate with a P-256 key. The private key stays in Keychain or Android Keystore.
+- A **fingerprint** is the SHA-256 of the whole certificate in DER form.
+- The phone accepts only the computer whose fingerprint it saved, or the one from the QR code while pairing.
+- The computer requires a client certificate and accepts only the paired phone. While pairing is open it lets an unknown certificate in, but takes only `link.pair` from it.
 
-## Сопряжение
+## Pairing
 
-QR-код:
+The QR code contains:
 
-    pocketspan://pair?v=1&h=<ip,ip>&p=<порт>&f=<отпечаток>&s=<секрет>&n=<имя>
+    pocketspan://pair?v=2&h=<ip,ip>&p=<port>&f=<fingerprint>&s=<secret>&n=<name>
 
-`f` и `s` — base64url без `=`. Секрет: 32 случайных байта, живёт 120 секунд, срабатывает один раз, сгорает после 5 неверных попыток.
+`f` and `s` are base64url without `=`. The secret is 32 random bytes. It lives for 120 seconds, works once, and is dropped after 5 wrong attempts.
 
-1. Телефон подключается и сверяет отпечаток Mac с QR-кодом. Не совпал — соединение рвётся, секрет не отправляется.
-2. Телефон отправляет `pair` с секретом.
-3. Mac проверяет секрет, запоминает отпечаток телефона, гасит секрет, отвечает `paired`.
+1. The phone connects and compares the computer's fingerprint with the QR code. If it differs, the phone hangs up and the secret is never sent.
+2. The phone sends `link.pair` with the secret.
+3. The computer checks the secret, saves the phone's fingerprint, drops the secret and answers `link.paired`.
 
-Сопряжён один телефон: новое сопряжение заменяет прежнее.
+One phone is paired at a time. A new pairing replaces the old one.
 
-## Кадр
+## Frames
 
-| Поле | Размер | Смысл |
+| Field | Size | Meaning |
 |---|---|---|
-| длина | 4 байта, big-endian | длина типа и данных вместе |
-| тип | 1 байт | 1 — сообщение JSON; 2 — часть файла (этап 2) |
-| данные | длина − 1 | |
+| length | 4 bytes, big-endian | size of kind and content together |
+| kind | 1 byte | 1 is a JSON message |
+| content | length − 1 | UTF-8 JSON object with a string field `t` |
 
-Предел кадра: 4 МиБ, до авторизации — 4 КиБ. Неизвестный тип кадра рвёт соединение, неизвестное сообщение `t` пропускается.
+A frame is at most 4 MiB, or 4 KiB before authorization. A wrong length, an unknown kind or broken JSON closes the connection.
 
-## Сообщения
+Files will not use this connection, so that a large video cannot delay text. Their format will be added together with the files module.
 
-| `t` | Кто | Поля | Смысл |
+## Messages
+
+`t` is `module.action`. The prefix `link` belongs to the connection itself.
+
+| `t` | From | Fields | Meaning |
 |---|---|---|---|
-| `pair` | телефон | `v`, `secret`, `name` | сопряжение |
-| `paired` | Mac | `v`, `name` | сопряжение принято |
-| `hello` | телефон | `v`, `name` | обычное подключение |
-| `welcome` | Mac | `v`, `name` | подключение принято |
-| `error` | Mac | `code` | `version`, `bad_secret`, `not_paired`; затем разрыв |
-| `text` | оба | `id`, `text`, `sensitive` | текст, до 1 МиБ в UTF-8 |
-| `ack` | оба | `id` | текст помещён в буфер |
-| `ping` / `pong` | телефон / Mac | | проверка связи |
+| `link.pair` | phone | `v`, `name`, `modules`, `secret` | pair |
+| `link.hello` | phone | `v`, `name`, `modules` | connect when already paired |
+| `link.paired`, `link.welcome` | computer | `v`, `name`, `modules` | accepted |
+| `link.error` | computer | `code` | `version`, `bad_secret` or `not_paired`, then the connection closes |
+| `link.modules` | both | `modules` | a module was turned on or off |
+| `link.ping`, `link.pong` | phone, computer | | is the other side still there |
 
-Телефон шлёт `ping` раз в 30 секунд. Тишина 75 секунд на телефоне или 100 секунд на Mac считается обрывом. Неавторизованному соединению даётся 10 секунд.
+`v` is the sender's protocol version. A side refuses only versions older than the oldest one it supports (now 2). Newer versions are accepted.
 
-## Поиск
+`modules` lists what is turned on, with versions: `{"clipboard": 1}`. A module works only while both sides list it.
 
-Bonjour, служба `_pocketspan._tcp`, в TXT-записи `id` — первые 8 байт отпечатка Mac в hex. Это подсказка адреса, а не доказательство: решает только проверка TLS. Запасной вариант — последний удачный адрес и адреса из QR-кода.
+Unknown messages, unknown fields and messages of modules that are off are skipped.
 
-## Чего не делать
+The phone sends `link.ping` every 30 seconds. Silence of 75 seconds on the phone or 100 seconds on the computer ends the connection. A connection has 10 seconds to authorize.
 
-Содержимое `text` и `secret` не попадает в логи и на диск.
+### Module `clipboard`, version 1
+
+| `t` | Fields | Meaning |
+|---|---|---|
+| `clipboard.set` | `id`, `text`, `sensitive` (optional, false) | put the text on the clipboard, at most 1 MiB in UTF-8 |
+| `clipboard.ack` | `id` | the text is on the clipboard |
+
+A field of the wrong type makes the whole message invalid, and it is skipped.
+
+## Discovery
+
+Bonjour service `_pocketspan._tcp`. The TXT record `id` holds the first 8 bytes of the computer's fingerprint in hex. This is only a hint about the address. TLS decides who it is. The fallback is the last working address and the addresses from the QR code.
+
+## Privacy
+
+Message content and the pairing secret never reach logs or the disk.

@@ -1,8 +1,16 @@
 # PocketSpan
 
-Передаёт текст между Pixel и Mac напрямую по локальной сети. Устройство связи описано в [PROTOCOL.md](docs/PROTOCOL.md).
+Передаёт текст между телефоном Android и Mac напрямую по локальной сети, без облака и аккаунтов.
 
-Сейчас готово: сопряжение по QR-коду и простой текст в обе стороны. Защиты паролей в буфере ещё нет.
+Сейчас готово: сопряжение по QR-коду и простой текст в обе стороны. Защиты паролей в буфере ещё нет, не отправляйте их.
+
+## Документы
+
+- [Протокол](docs/PROTOCOL.md)
+- [Как всё устроено](docs/ARCHITECTURE.md)
+- [Как добавить функцию](docs/ADDING_MODULE.md)
+- [Проба чтения буфера через adb](docs/clipboard-helper-probe.md)
+- [История изменений](CHANGELOG.md)
 
 ## Сборка
 
@@ -16,4 +24,4 @@
     cd mac && swift test && swift build --product pocketspan-testserver
     cd ../android && POCKETSPAN_TESTSERVER=$PWD/../mac/.build/debug/pocketspan-testserver ./gradlew :core:test
 
-Второй набор соединяет настоящий код телефона с настоящим кодом Mac. Без `POCKETSPAN_TESTSERVER` сетевые тесты пропускаются.
+Вторая команда соединяет настоящий код телефона с настоящим кодом Mac. Без `POCKETSPAN_TESTSERVER` эти тесты пропускаются.

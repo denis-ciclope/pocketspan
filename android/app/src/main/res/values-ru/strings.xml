@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_link">Связь с Mac</string>
+    <string name="status_connected">Подключено: %1$s</string>
+    <string name="status_no_link">Нет связи с %1$s</string>
+    <string name="status_not_paired">Mac не сопряжён</string>
+    <string name="notification_connected">Подключено к Mac</string>
+    <string name="notification_waiting">Жду Mac</string>
+    <string name="text_label">Текст для Mac</string>
+    <string name="send">Отправить на Mac</string>
+    <string name="scan">Сканировать код</string>
+    <string name="scan_again">Сканировать код заново</string>
+    <string name="forget">Забыть Mac</string>
+    <string name="modules">Функции</string>
+    <string name="module_clipboard">Текст</string>
+    <string name="module_off_on_mac">Выключено на Mac</string>
+    <string name="module_needs_permission">Нужно разрешение</string>
+    <string name="note_connecting">Подключаюсь…</string>
+    <string name="note_paired">Сопряжено</string>
+    <string name="note_sending">Отправляю…</string>
+    <string name="note_sent">Отправлено в %1$s</string>
+    <string name="note_received">Получен текст в %1$s, он в буфере</string>
+    <string name="note_unavailable">Сейчас текст отправить нельзя</string>
+    <string name="note_too_long">Текст длиннее 1 МБ</string>
+    <string name="note_no_answer">Mac не подтвердил получение</string>
+    <string name="note_forgotten">Mac забыт</string>
+    <string name="error_no_answer">Mac не отвечает. Проверьте, что телефон и Mac в одной сети Wi-Fi</string>
+    <string name="error_version">Обновите PocketSpan на обоих устройствах</string>
+    <string name="error_code_expired">Код устарел. Покажите новый на Mac</string>
+    <string name="error_check_failed">Mac не прошёл проверку или код устарел. Покажите новый код</string>
+    <string name="error_not_paired">Mac забыл этот телефон. Отсканируйте код заново</string>
+    <string name="error_not_our_code">Это не код PocketSpan</string>
+    <string name="error_scanner">Сканер не запустился. Он загружается при первом запуске, попробуйте через минуту</string>
+</resources>
