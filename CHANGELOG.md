@@ -1,29 +1,12 @@
-# История изменений
+# Changelog
 
-Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/). Версии: [SemVer](https://semver.org/lang/ru/).
+## 0.1.0 (not released yet)
 
-## [Не выпущено]
+The first version that works.
 
-### Добавлено
-- Сопряжение телефона и Mac по одноразовому QR-коду.
-- Соединение по TLS 1.3 с проверкой отпечатков обеих сторон.
-- Передача простого текста в обе стороны.
-- Поиск Mac в локальной сети и автоматическое переподключение.
-- Модули: у каждой функции свой выключатель, устройства сообщают друг другу, что включено. Первый модуль — «Текст».
-- Интерфейс на русском и английском.
-- Автоматический буфер с Mac на телефон: текст и картинки.
-- «Расширенный буфер»: текст и картинки сами попадают с телефона на Mac через помощника adb. По умолчанию выключен.
-- Картинки, скопированные как файлы в Finder, уходят на телефон. HEIC, TIFF и подобные превращаются в JPEG или PNG.
-- PocketSpan в меню «Поделиться» на телефоне: картинка попадает в буфер Mac.
-- Общие примеры сообщений `test-vectors`, на которых проверяются обе программы.
-
-### Изменено
-- Протокол версии 2: сообщения вида `модуль.действие`. С версией 1 не совместим.
-- Общий код телефона вынесен в `core-kotlin`, без зависимости от Android.
-- Проект и обе программы называются PocketSpan, внутреннее имя `dev.pocketspan`. После обновления нужно одно новое сопряжение.
-
-### Исправлено
-- «Расширенный буфер» переставал работать после сна Mac: общая служба adb теряла доступ к сети, и её никто не перезапускал. Теперь у PocketSpan своя служба adb, он сам перезапускает её после сна и при сбое.
-
-### Проверено
-- Чтение буфера обмена в фоне через adb: `docs/clipboard-helper-probe.md`.
+- Pairing with a QR code that works once, and a TLS 1.3 connection in which both sides check each other.
+- Text and pictures copied on the Mac go to the phone by themselves, including picture files copied in Finder. HEIC and TIFF are converted to JPEG or PNG.
+- Pictures can be sent to the Mac from the Android share menu, and text from the app.
+- Extended clipboard, off by default: what is copied on the phone goes to the Mac by itself, through a helper started with adb. PocketSpan runs its own adb service and restarts it after the Mac wakes up.
+- The phone finds the Mac on the network and reconnects on its own.
+- English and Russian interface.

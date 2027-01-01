@@ -1,27 +1,83 @@
 # PocketSpan
 
-Общий буфер обмена между телефоном Android и Mac, напрямую по локальной сети, без облака и аккаунтов.
+[Русский](README.ru.md)
 
-Сейчас готово: сопряжение по QR-коду и общий буфер обмена, текст и картинки. С Mac на телефон он работает сам. Картинки можно копировать и файлами в Finder. С телефона на Mac — кнопкой, через «Поделиться» (картинки) или сам, если включить «Расширенный буфер» (нужна отладка по Wi-Fi). Защиты паролей ещё нет, не копируйте их, пока буфер включён.
+Copy on your Mac, paste on your Android phone, and the other way round. The two devices talk directly over your Wi-Fi. There is no account and no server in between.
 
-## Документы
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-en-dark.png">
+  <img src="docs/images/panel-en-light.png" width="301" alt="The PocketSpan panel in the Mac menu bar: connected to a Pixel 9, a button that sends the clipboard, and two switches">
+</picture>
 
-- [Протокол](docs/PROTOCOL.md)
-- [Как всё устроено](docs/ARCHITECTURE.md)
-- [Как добавить функцию](docs/ADDING_MODULE.md)
-- [Проба чтения буфера через adb](docs/clipboard-helper-probe.md)
-- [История изменений](CHANGELOG.md)
+This is version 0.1. I use it with a Pixel 9 and an M1 MacBook on macOS 15, and have not tried it on anything else. You have to build it yourself for now.
 
-## Сборка
+## What it does
 
-Нужны Command Line Tools (Xcode не нужен), JDK 17 и Android SDK (platform 37.1, build-tools 36.0.0).
+**Mac to phone.** Press ⌘C and the text or picture is on the phone's clipboard. Picture files copied in Finder work too. HEIC photos arrive as JPEG, because many Android apps cannot paste HEIC.
 
-    mac/build.sh                                  # mac/dist/PocketSpan.app
-    cd android && ./gradlew :app:installDebug     # установить на подключённый телефон
+**Phone to Mac.** Android does not let apps read the clipboard in the background, so there are three ways:
 
-## Тесты
+- Share a picture from any app and choose PocketSpan. It lands on the Mac's clipboard.
+- Type or paste text into the PocketSpan app and press *Send to Mac*.
+- Turn on *Extended clipboard*, and whatever you copy on the phone appears on the Mac by itself. It needs some setup, [described below](#extended-clipboard).
 
-    cd mac && swift test && swift build --product pocketspan-testserver
-    cd ../android && POCKETSPAN_TESTSERVER=$PWD/../mac/.build/debug/pocketspan-testserver ./gradlew :core:test
+Text can be up to 1 MB and a picture up to 20 MB.
 
-Вторая команда соединяет настоящий код телефона с настоящим кодом Mac. Без `POCKETSPAN_TESTSERVER` эти тесты пропускаются.
+## Before you use it
+
+- **Do not rely on it with passwords.** Copies that a password manager marks as hidden are not sent automatically, but not every app marks them, and the *Send clipboard to phone* button ignores the mark. Turn the *Clipboard* switch off when you need to be sure.
+- If you copy several files in Finder, only the first picture is sent. Other kinds of files are not sent at all.
+- One phone is paired with one Mac at a time.
+- After a restart of the phone or the Mac, open PocketSpan there yourself. It does not start on its own yet.
+- Extended clipboard reconnects after the Mac has been asleep, but that part is new and has had little testing.
+
+If you need files, notifications and remote control as well, [KDE Connect](https://kdeconnect.kde.org/) does far more than this.
+
+## Install
+
+You need macOS 14 or newer, Android 14 or newer with Google Play services, and both devices on the same Wi-Fi.
+
+To build, you need Apple's Command Line Tools with Swift 6 (the full Xcode is not necessary), JDK 17, and the Android SDK with `platform-tools`, platform `android-37.1` and build-tools `36.0.0`. Set `JAVA_HOME` and `ANDROID_HOME` to where they are.
+
+1. Build the Mac app and move `mac/dist/PocketSpan.app` to Applications:
+
+   ```sh
+   mac/build.sh
+   ```
+
+   On the first run the script makes its own signing certificate, kept in `~/Library/Application Support/PocketSpan-dev`.
+
+2. Turn on USB debugging on the phone, plug it in, and install the Android app:
+
+   ```sh
+   cd android && ./gradlew :app:installDebug
+   ```
+
+3. Open PocketSpan on the Mac. A phone icon appears in the menu bar. Allow access to the local network if macOS asks.
+4. Click the icon and choose *Connect a phone…* to get a QR code.
+5. Open PocketSpan on the phone, tap *Scan code* and point it at the screen. The code is valid for two minutes.
+
+## Extended clipboard
+
+This part goes around the Android restriction. The Mac uses `adb`, Android's developer tool, to start a small helper on the phone that reads the clipboard. It is off by default, and an Android update may break it.
+
+1. On the phone, open *Developer options → Wireless debugging* and turn it on. Only do this on a network you trust.
+2. Tap *Pair device with pairing code*, and on the Mac run `adb pair` with the address and the code shown on the phone.
+3. Turn on *Extended clipboard* in the PocketSpan panel. After a few seconds it should say *Working*.
+
+Android shows a "pasted from your clipboard" message, with the app named Shell, each time the helper reads something. The helper skips copies that are marked as sensitive.
+
+## How it is protected
+
+The connection uses TLS 1.3, and each device accepts only the other's certificate, which it remembers from pairing. The secret in the QR code works once. Keys are kept in Keychain and in Android Keystore, and what you copy is never written to a log. The details are in the [protocol description](docs/PROTOCOL.md).
+
+## Code
+
+The Mac app is written in Swift and the Android app in Kotlin. Both are checked against the same [example messages](test-vectors), and the tests connect the real phone code to the real Mac code.
+
+- [How it is put together](docs/ARCHITECTURE.md)
+- [Protocol](docs/PROTOCOL.md)
+- [Adding a feature](docs/ADDING_MODULE.md)
+- [What we learned about reading the clipboard through adb](docs/clipboard-helper-probe.md)
+- [Running the tests and sending changes](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)

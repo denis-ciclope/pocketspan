@@ -8,7 +8,7 @@ let package = Package(
     targets: [
         .target(name: "PocketSpanCore", swiftSettings: v5),
         .executableTarget(name: "PocketSpan", dependencies: ["PocketSpanCore"], swiftSettings: v5),
-        // Сервер без окна, только для автоматических проверок. В приложение не входит.
+        // The server without a window, for automatic tests only. Not part of the app.
         .executableTarget(name: "pocketspan-testserver", dependencies: ["PocketSpanCore"], swiftSettings: v5),
         .testTarget(name: "PocketSpanCoreTests", dependencies: ["PocketSpanCore"], swiftSettings: v5),
     ]
