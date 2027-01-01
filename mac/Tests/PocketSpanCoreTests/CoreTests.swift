@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Security
 import Testing
 @testable import PocketSpanCore
@@ -155,4 +156,37 @@ private final class Probe: Module {
     #expect(throws: HelperStream.Broken.self) { try junk.add(Data("WARNING".utf8)) }
     var huge = HelperStream()
     #expect(throws: HelperStream.Broken.self) { try huge.add(Data("PSH1T".utf8) + [0xff, 0xff, 0xff, 0xff]) }
+}
+
+@Test func imageFiles() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func make(_ name: String, _ type: String, alpha: CGImageAlphaInfo) throws -> URL {
+        let c = try #require(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: alpha.rawValue))
+        let url = dir.appending(path: name)
+        let d = try #require(CGImageDestinationCreateWithURL(url as CFURL, type as CFString, 1, nil))
+        CGImageDestinationAddImage(d, c.makeImage()!, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        #expect(CGImageDestinationFinalize(d))
+        return url
+    }
+    func read(_ url: URL) -> (String, Data)? { if case .image(let m, let d)? = ImageFile.read(url) { (m, d) } else { nil } }
+
+    let png = try make("a.png", "public.png", alpha: .noneSkipLast)
+    let same = try #require(read(png))
+    let original = try Data(contentsOf: png)
+    #expect(same.0 == "image/png" && same.1 == original)
+
+    let heic = try #require(read(try make("Фото 1.heic", "public.heic", alpha: .noneSkipLast)))
+    #expect(heic.0 == "image/jpeg")
+    let source = try #require(CGImageSourceCreateWithData(heic.1 as CFData, nil))
+    let about = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+    #expect(about?[kCGImagePropertyOrientation] as? Int == 6)
+
+    #expect(read(try make("b.tiff", "public.tiff", alpha: .premultipliedLast))?.0 == "image/png")
+
+    let text = dir.appending(path: "c.txt"), fake = dir.appending(path: "d.png")
+    try Data("text".utf8).write(to: text); try Data("text".utf8).write(to: fake)
+    #expect(read(text) == nil && read(fake) == nil && read(dir) == nil && read(dir.appending(path: "none.png")) == nil)
 }

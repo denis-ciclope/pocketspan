@@ -24,6 +24,9 @@
     <string name="note_unavailable">Nothing can be sent right now</string>
     <string name="note_too_long">This is too large to send</string>
     <string name="note_no_answer">The Mac did not confirm the text</string>
+    <string name="share_sent">The picture is on the Mac, press ⌘V</string>
+    <string name="share_no_link">No connection to the Mac, the picture was not sent</string>
+    <string name="share_unreadable">This picture cannot be read</string>
     <string name="note_forgotten">The Mac is forgotten</string>
     <string name="error_no_answer">The Mac does not answer. Check that the phone and the Mac are on the same Wi-Fi network</string>
     <string name="error_version">Update PocketSpan on both devices</string>

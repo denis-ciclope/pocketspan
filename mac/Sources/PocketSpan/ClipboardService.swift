@@ -42,7 +42,14 @@ final class MacClipboard {
     /// Gives nil if there is neither text nor a picture. Pictures may take a moment to convert.
     func read(_ done: @escaping @MainActor (Clip?) -> Void) {
         // Files copied in Finder also carry their name and icon, which is not what was copied.
-        if board.availableType(from: [.fileURL]) != nil { return done(nil) }
+        if board.availableType(from: [.fileURL]) != nil {
+            let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+            DispatchQueue.global(qos: .userInitiated).async {
+                let clip = files.first(where: ImageFile.isImage).flatMap(ImageFile.read)
+                DispatchQueue.main.async { done(clip) }
+            }
+            return
+        }
         if let s = board.string(forType: .string), !s.isEmpty { return done(.text(s)) }
         for mime in ["image/jpeg", "image/png", "image/gif"] {
             if let d = board.data(forType: Self.types[mime]!) { return done(.image(mime: mime, data: d)) }

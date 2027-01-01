@@ -28,8 +28,9 @@ flowchart LR
 
 ## Automatic clipboard
 
-- **Mac to phone.** The Mac checks the clipboard counter 2–3 times a second and sends new text and images through the `clipboard` module. Clips marked as secret by password managers are skipped for now. Files copied in Finder are skipped too.
+- **Mac to phone.** The Mac checks the clipboard counter 2–3 times a second and sends new text and images through the `clipboard` module. Clips marked as secret by password managers are skipped for now. Of files copied in Finder the first picture is sent, other files are skipped. HEIC, TIFF and the like become JPEG, or PNG if transparent.
 - **Phone to Mac.** Android does not let apps read the clipboard in the background. *Extended clipboard* is off by default and lives only on the Mac. The Mac finds the phone, copies the helper to it, and reads the helper's output through adb. The helper opens no port. If it is not available, everything else keeps working.
+- **Share menu.** Android apps decide themselves what can be copied, so pictures can also be sent with *Share → PocketSpan*. `ShareActivity` reads the picture and `LinkService` sends it through the `clipboard` module, waiting up to 20 seconds for the Mac. This does not need *Extended clipboard*.
 - **No loops.** The phone app labels what it puts on the clipboard, and the helper skips that label without reading the content. The Mac remembers the counter after its own writes.
 - **Images** received by the phone are kept in memory and handed out by `ClipImageProvider`. They are not written to disk.
 

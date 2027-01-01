@@ -17,6 +17,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import dev.pocketspan.core.Clip
 import dev.pocketspan.core.ClipboardModule
 import dev.pocketspan.core.Connection
@@ -35,6 +36,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 
@@ -108,7 +110,11 @@ class LinkService : Service() {
         thread(name = "pocketspan-link") { loop() }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { nudge(); return START_STICKY }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        nudge()
+        onWorker { sendShared() }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         running = false
@@ -225,14 +231,36 @@ class LinkService : Service() {
 
     private fun sendText(text: String) = onWorker {
         note(getString(R.string.note_sending))
-        clipboard.send(Clip.Text(text), sensitive = false) {
-            note(when (it) {
-                SendResult.SENT -> getString(R.string.note_sent, time())
-                SendResult.UNAVAILABLE -> getString(R.string.note_unavailable)
-                SendResult.TOO_LONG -> getString(R.string.note_too_long)
-                SendResult.NO_ANSWER -> getString(R.string.note_no_answer)
-            })
+        clipboard.send(Clip.Text(text), sensitive = false) { note(describe(it)) }
+    }
+
+    private fun describe(r: SendResult) = when (r) {
+        SendResult.SENT -> getString(R.string.note_sent, time())
+        SendResult.UNAVAILABLE -> getString(R.string.note_unavailable)
+        SendResult.TOO_LONG -> getString(R.string.note_too_long)
+        SendResult.NO_ANSWER -> getString(R.string.note_no_answer)
+    }
+
+    /** Sends the shared picture now, or keeps it until the Mac is connected. */
+    private fun sendShared() {
+        val image = shared.get() ?: return
+        if (host.isEnabled("clipboard") && host.peerHas("clipboard") == true) {
+            if (!shared.compareAndSet(image, null)) return
+            note(getString(R.string.note_sending))
+            clipboard.send(image, sensitive = false) {
+                tell(if (it == SendResult.SENT) getString(R.string.share_sent) else describe(it))
+            }
+        } else if (store.mac == null) {
+            if (shared.compareAndSet(image, null)) tell(getString(R.string.status_not_paired))
+        } else onWorker(SHARE_WAIT_MS) {
+            if (shared.compareAndSet(image, null)) tell(getString(R.string.share_no_link))
         }
+    }
+
+    /** For actions outside the app's own screen. */
+    private fun tell(s: String) {
+        note(s)
+        mainExecutor.execute { Toast.makeText(this, s, Toast.LENGTH_SHORT).show() }
     }
 
     private fun showModules() {
@@ -241,6 +269,7 @@ class LinkService : Service() {
                 m.permissions.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED })
         }
         state.update { it.copy(modules = rows) }
+        sendShared()
     }
 
     private fun setConnected(on: Boolean, name: String) {
@@ -259,6 +288,9 @@ class LinkService : Service() {
     companion object {
         private const val CHANNEL = "link"
         private const val CLIP_LABEL = "PocketSpan"
+        private const val SHARE_WAIT_MS = 20_000L
+        /** The picture from the share menu that is not sent yet. */
+        private val shared = AtomicReference<Clip.Image?>()
         @Volatile private var instance: LinkService? = null
         val state = MutableStateFlow(LinkState())
 
@@ -269,6 +301,9 @@ class LinkService : Service() {
         fun pair(o: Offer) = instance?.run { offer = o; link?.close(); nudge() }
 
         fun send(text: String) { instance?.sendText(text) }
+
+        /** Also works when the service is not running yet. */
+        fun share(context: Context, image: Clip.Image) { shared.set(image); start(context) }
 
         fun setModule(name: String, on: Boolean) = instance?.run { onWorker { host.setEnabled(name, on); showModules() } }
 

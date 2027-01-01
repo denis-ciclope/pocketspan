@@ -23,6 +23,9 @@
     <string name="note_unavailable">Сейчас отправить нельзя</string>
     <string name="note_too_long">Слишком большой объём для отправки</string>
     <string name="note_no_answer">Mac не подтвердил получение</string>
+    <string name="share_sent">Картинка на Mac, нажмите ⌘V</string>
+    <string name="share_no_link">Нет связи с Mac, картинка не отправлена</string>
+    <string name="share_unreadable">Не удалось прочитать картинку</string>
     <string name="note_forgotten">Mac забыт</string>
     <string name="error_no_answer">Mac не отвечает. Проверьте, что телефон и Mac в одной сети Wi-Fi</string>
     <string name="error_version">Обновите PocketSpan на обоих устройствах</string>
