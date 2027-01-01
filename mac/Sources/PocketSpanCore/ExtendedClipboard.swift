@@ -30,6 +30,11 @@ public final class ExtendedClipboard: @unchecked Sendable {
         set { UserDefaults.standard.set(newValue, forKey: "adb.serial") }
     }
 
+    /// adb's background service, used only by PocketSpan. A shared one can outlive the app that started it, and then
+    /// macOS may keep it away from the local network until somebody restarts it. This one the app restarts itself.
+    private var server: Process?
+    private static let serverPort: UInt16 = 47322
+
     private static let remoteJar = "/data/local/tmp/pocketspan-helper.jar"
     private static let mainClass = "dev.pocketspan.helper.Main"
 
@@ -48,6 +53,7 @@ public final class ExtendedClipboard: @unchecked Sendable {
                 self.browser?.cancel()
                 self.browser = nil
                 self.attempt += 1
+                self.stopServer()
                 self.set(.off)
             }
         }
@@ -56,6 +62,7 @@ public final class ExtendedClipboard: @unchecked Sendable {
     /// The Mac woke up: the old adb connection is most likely dead.
     public func restart() {
         q.async {
+            self.stopServer()
             guard self.enabled else { return }
             self.stopProcess()
             self.pause = 2
@@ -78,7 +85,7 @@ public final class ExtendedClipboard: @unchecked Sendable {
     }
 
     /// Call when the app quits, so that no helper is left on the phone.
-    public func stop() { q.sync { enabled = false; attempt += 1; stopProcess() } }
+    public func stop() { q.sync { enabled = false; attempt += 1; stopProcess(); stopServer() } }
 
     private func set(_ s: Status) {
         guard s != status else { return }
@@ -103,10 +110,13 @@ public final class ExtendedClipboard: @unchecked Sendable {
     private func launch() {
         guard let adb = Self.findAdb() else { return retry(.noAdb) }
         guard let model = phoneModel() else { return retry(.notPaired) }
+        guard startServer(adb) else { return retry(.noPhone) }
         var phones = find(model, adb)
         if phones.isEmpty {
-            reconnect(adb)
+            let seen = reconnect(adb)
             phones = find(model, adb)
+            // The app itself reaches the phone and adb does not: next time with a fresh service.
+            if seen, phones.isEmpty { stopServer() }
         }
         guard let phone = phones.first else { return retry(.noPhone) }
         guard Set(phones.map(\.serial)).count == 1 else { return retry(.severalPhones) }
@@ -147,12 +157,16 @@ public final class ExtendedClipboard: @unchecked Sendable {
     }
 
     /// Only a phone that was paired with this Mac for debugging lets it in.
-    private func reconnect(_ adb: URL) {
+    /// Says whether the phone answered on the network.
+    private func reconnect(_ adb: URL) -> Bool {
+        var seen = false
         for s in services {
             guard case .service(let name, _, _, _) = s, serial.map({ name.hasPrefix("adb-\($0)-") }) ?? name.hasPrefix("adb-"),
                   let address = Self.resolve(s) else { continue }
+            seen = true
             _ = Self.run(adb, ["connect", address])
         }
+        return seen
     }
 
     /// Turns a Bonjour name into "address:port".
@@ -173,7 +187,7 @@ public final class ExtendedClipboard: @unchecked Sendable {
     private func start(_ adb: URL, _ id: String) {
         let p = Process(), pipe = Pipe()
         p.executableURL = adb
-        p.arguments = ["-s", id, "exec-out", "CLASSPATH=\(Self.remoteJar) exec app_process / \(Self.mainClass) 2>/dev/null"]
+        p.arguments = ["-P", "\(Self.serverPort)", "-s", id, "exec-out", "CLASSPATH=\(Self.remoteJar) exec app_process / \(Self.mainClass) 2>/dev/null"]
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
@@ -212,6 +226,48 @@ public final class ExtendedClipboard: @unchecked Sendable {
 
     // MARK: adb
 
+    private func startServer(_ adb: URL) -> Bool {
+        if let server, server.isRunning { return true }
+        // Left over from a PocketSpan that did not quit properly.
+        if Self.serverAnswers() { _ = Self.run(adb, ["kill-server"]) }
+        let p = Process()
+        p.executableURL = adb
+        p.arguments = ["-P", "\(Self.serverPort)", "nodaemon", "server"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return false }
+        server = p
+        // Commands must wait for it, otherwise adb starts one more service of its own.
+        for _ in 0..<50 where p.isRunning {
+            if Self.serverAnswers() { return true }
+            usleep(100_000)
+        }
+        stopServer()
+        return false
+    }
+
+    private func stopServer() {
+        guard let p = server else { return }
+        server = nil
+        guard p.isRunning else { return }
+        p.terminate()
+        for _ in 0..<20 where p.isRunning { usleep(50_000) }
+    }
+
+    private static func serverAnswers() -> Bool {
+        let s = socket(AF_INET, SOCK_STREAM, 0)
+        guard s >= 0 else { return false }
+        defer { close(s) }
+        var a = sockaddr_in()
+        a.sin_family = sa_family_t(AF_INET)
+        a.sin_port = serverPort.bigEndian
+        a.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &a) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
+        }
+    }
+
     static func findAdb() -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return ["\(home)/Library/Android/sdk/platform-tools/adb", "/opt/homebrew/bin/adb", "/usr/local/bin/adb"]
@@ -222,7 +278,7 @@ public final class ExtendedClipboard: @unchecked Sendable {
     private static func run(_ exe: URL, _ args: [String], timeout: Double = 10) -> String? {
         let p = Process(), pipe = Pipe(), done = DispatchSemaphore(value: 0)
         p.executableURL = exe
-        p.arguments = args
+        p.arguments = ["-P", "\(serverPort)"] + args
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
