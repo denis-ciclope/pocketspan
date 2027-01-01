@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Builds dist/PocketSpan.app and signs it with a local certificate.
 # The signing key lives outside the project, in its own keychain.
+# For a release that also runs on Intel: ARCHS="arm64 x86_64" mac/build.sh
 set -euo pipefail
 cd "${0:A:h}"
 DIR="$HOME/Library/Application Support/PocketSpan-dev"
@@ -33,12 +34,17 @@ security unlock-keychain -p "$(<"$DIR/keychain-password")" "$KC"
 HASH=$(security find-certificate -c "PocketSpan Local Signing" -Z "$KC" | awk '/SHA-1/{print $NF}')
 
 ../clipboard-helper/build.sh
-swift build -c release --product PocketSpan
+BINS=()
+for A in ${=ARCHS:-$(uname -m)}; do
+  swift build -c release --product PocketSpan --triple "$A-apple-macosx14.0"
+  BINS+=(".build/$A-apple-macosx/release/PocketSpan")
+done
 APP="dist/PocketSpan.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS"
 cp -R Resources "$APP/Contents/Resources"
 cp ../clipboard-helper/build/pocketspan-helper.jar "$APP/Contents/Resources/"
-cp .build/release/PocketSpan "$APP/Contents/MacOS/PocketSpan"
+lipo -create "${BINS[@]}" -output "$APP/Contents/MacOS/PocketSpan"
+strip -S "$APP/Contents/MacOS/PocketSpan" # debug info holds paths of this computer
 cp Info.plist "$APP/Contents/Info.plist"
 # codesign only looks in the search list: add our keychain and put the list back right after.
 OLD=("${(@f)$(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')}")

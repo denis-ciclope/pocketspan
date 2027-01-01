@@ -9,7 +9,7 @@ Copy on your Mac, paste on your Android phone, and the other way round. The two 
   <img src="docs/images/panel-en-light.png" width="301" alt="The PocketSpan panel in the Mac menu bar: connected to a Pixel 9, a button that sends the clipboard, and two switches">
 </picture>
 
-This is version 0.1. I use it with a Pixel 9 and an M1 MacBook on macOS 15, and have not tried it on anything else. You have to build it yourself for now.
+This is version 0.1. I use it with a Pixel 9 and an M1 MacBook on macOS 15, and have not tried it on anything else. [Download it here](https://github.com/denis-ciclope/pocketspan/releases/latest).
 
 ## What it does
 
@@ -37,33 +37,24 @@ If you need files, notifications and remote control as well, [KDE Connect](https
 
 You need macOS 14 or newer, Android 14 or newer with Google Play services, and both devices on the same Wi-Fi.
 
-To build, you need Apple's Command Line Tools with Swift 6 (the full Xcode is not necessary), JDK 17, and the Android SDK with `platform-tools`, platform `android-37.1` and build-tools `36.0.0`. Set `JAVA_HOME` and `ANDROID_HOME` to where they are.
-
-1. Build the Mac app and move `mac/dist/PocketSpan.app` to Applications:
-
-   ```sh
-   mac/build.sh
-   ```
-
-   On the first run the script makes its own signing certificate, kept in `~/Library/Application Support/PocketSpan-dev`.
-
-2. Turn on USB debugging on the phone, plug it in, and install the Android app:
-
-   ```sh
-   cd android && ./gradlew :app:installDebug
-   ```
-
-3. Open PocketSpan on the Mac. A phone icon appears in the menu bar. Allow access to the local network if macOS asks.
-4. Click the icon and choose *Connect a phone…* to get a QR code.
+1. On the Mac, download `PocketSpan-…-mac.zip` from the [latest release](https://github.com/denis-ciclope/pocketspan/releases/latest), unpack it and move PocketSpan to Applications.
+2. Open it. macOS will refuse, because the app is not registered with Apple. Go to *System Settings → Privacy & Security*, scroll down, press *Open Anyway* and confirm. This is needed once. A phone icon appears in the menu bar. Allow access to the local network if macOS asks.
+3. On the phone, download `PocketSpan-…-android.apk` from the same page and open it. Android will ask you to allow installing apps from your browser.
+4. On the Mac, click the icon and choose *Connect a phone…* to get a QR code.
 5. Open PocketSpan on the phone, tap *Scan code* and point it at the screen. The code is valid for two minutes.
+
+Google is [tightening the rules](https://developer.android.com/developer-verification/guides) for apps from developers who have not registered with it, and I have not. If your phone refuses to install the APK, install it from a computer with `adb install`.
+
+You can also [build both apps yourself](CONTRIBUTING.md#building).
 
 ## Extended clipboard
 
 This part goes around the Android restriction. The Mac uses `adb`, Android's developer tool, to start a small helper on the phone that reads the clipboard. It is off by default, and an Android update may break it.
 
-1. On the phone, open *Developer options → Wireless debugging* and turn it on. Only do this on a network you trust.
-2. Tap *Pair device with pairing code*, and on the Mac run `adb pair` with the address and the code shown on the phone.
-3. Turn on *Extended clipboard* in the PocketSpan panel. After a few seconds it should say *Working*.
+1. Install `adb` on the Mac. With Homebrew it is `brew install android-platform-tools`.
+2. On the phone, open *Developer options → Wireless debugging* and turn it on. Only do this on a network you trust.
+3. Tap *Pair device with pairing code*, and on the Mac run `adb pair` with the address and the code shown on the phone.
+4. Turn on *Extended clipboard* in the PocketSpan panel. After a few seconds it should say *Working*.
 
 Android shows a "pasted from your clipboard" message, with the app named Shell, each time the helper reads something. The helper skips copies that are marked as sensitive.
 
@@ -79,7 +70,7 @@ The Mac app is written in Swift and the Android app in Kotlin. Both are checked 
 - [Protocol](docs/PROTOCOL.md)
 - [Adding a feature](docs/ADDING_MODULE.md)
 - [What we learned about reading the clipboard through adb](docs/clipboard-helper-probe.md)
-- [Running the tests and sending changes](CONTRIBUTING.md)
+- [Building, testing and sending changes](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
 
 ## License

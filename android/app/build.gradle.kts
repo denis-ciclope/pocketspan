@@ -1,6 +1,13 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The release key lives outside the project. Without it the release APK is left unsigned.
+val signing = Properties().apply {
+    providers.environmentVariable("POCKETSPAN_SIGNING").orNull?.let { file(it).inputStream().use(::load) }
 }
 
 android {
@@ -12,7 +19,16 @@ android {
         // 37 will need the ACCESS_LOCAL_NETWORK permission.
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
+    }
+    if (!signing.isEmpty) {
+        signingConfigs.create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
     buildFeatures { compose = true }
     compileOptions {
