@@ -81,3 +81,7 @@ The Mac app is written in Swift and the Android app in Kotlin. Both are checked 
 - [What we learned about reading the clipboard through adb](docs/clipboard-helper-probe.md)
 - [Running the tests and sending changes](CONTRIBUTING.md)
 - [Changelog](CHANGELOG.md)
+
+## License
+
+[Apache License 2.0](LICENSE). You may use, change and share the code, also in your own products, as long as you keep the license and the copyright notices.
