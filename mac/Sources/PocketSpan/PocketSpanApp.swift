@@ -57,6 +57,8 @@ final class AppModel: ObservableObject {
     @Published var problem: String?
     @Published var offer: PairingOffer?
     @Published var modules: [ModuleRow] = []
+    @Published var opensAtLogin = false
+    @Published var loginHint: LocalizedStringKey?
 
     private let store = DefaultsStore()
     private let queue = DispatchQueue(label: "pocketspan")
@@ -94,6 +96,8 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { self?.extendedStatus = s; self?.refreshModules() }
         }
         applyExtended()
+        LoginItem.setUpOnce()
+        refreshLogin()
         do {
             let id = try Identity.loadOrCreate(label: "PocketSpan Mac Identity")
             let s = LinkServer(identity: id, store: store, name: Host.current().localizedName ?? "Mac",
@@ -172,6 +176,19 @@ final class AppModel: ObservableObject {
             server?.setModule(name, enabled: on)
         }
         applyExtended()
+    }
+
+    /// The person can also change this in System Settings, so it is read again each time the panel opens.
+    func refreshLogin() {
+        opensAtLogin = LoginItem.isOn
+        loginHint = LoginItem.isBlocked ? "Turned off in System Settings → General → Login Items"
+            : LoginItem.isTemporary(Bundle.main.bundleURL) ? "Move PocketSpan to Applications and open it from there" : nil
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        let done = LoginItem.set(on)
+        refreshLogin()
+        if !done, loginHint == nil { loginHint = "macOS did not allow this change" }
     }
 
     func pair() {

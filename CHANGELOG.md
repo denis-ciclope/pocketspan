@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 (2 January 2027)
+
+- PocketSpan opens by itself at login on the Mac, with a switch in the panel. On the phone it starts after a restart, once the phone is unlocked, and after an update, if a Mac is paired.
+
 ## 0.1.1 (2 January 2027)
 
 - A copy that a password manager marked as secret, when sent by hand from either device, stays hidden on the other device and is cleared after a minute. As before, it is never sent by itself, and now the Mac app says so.

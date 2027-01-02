@@ -34,3 +34,7 @@
 "Received at %@, it will be cleared in a minute" = "Received at %@, it will be cleared in a minute";
 "The copy is marked as secret, so it was not sent" = "The copy is marked as secret, so it was not sent";
 "Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history" = "Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history";
+"Open at login" = "Open at login";
+"Turned off in System Settings → General → Login Items" = "Turned off in System Settings → General → Login Items";
+"Move PocketSpan to Applications and open it from there" = "Move PocketSpan to Applications and open it from there";
+"macOS did not allow this change" = "macOS did not allow this change";

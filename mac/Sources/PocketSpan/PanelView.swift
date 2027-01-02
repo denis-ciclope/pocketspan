@@ -30,6 +30,12 @@ struct PanelView: View {
                 .toggleStyle(.switch).controlSize(.small)
             }
             Divider()
+            Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
+                Text("Open at login")
+                if let h = model.loginHint { Text(h) }
+            }
+            .toggleStyle(.switch).controlSize(.small)
+            Divider()
             HStack {
                 if model.offer == nil {
                     Button(model.pairedName == nil ? "Connect a phone…" : "Another phone…") { model.pair() }
@@ -44,6 +50,7 @@ struct PanelView: View {
         }
         .padding(14)
         .frame(width: 300)
+        .onAppear { model.refreshLogin() }
     }
 
     private var status: LocalizedStringKey {

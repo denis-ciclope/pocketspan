@@ -34,3 +34,7 @@
 "Received at %@, it will be cleared in a minute" = "Получено в %@, через минуту сотрётся";
 "The copy is marked as secret, so it was not sent" = "Копия помечена как секретная, поэтому не отправлена";
 "Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history" = "Отправлено в %@. Через минуту телефон сотрёт буфер, но клавиатура может сохранить пароль в своей истории";
+"Open at login" = "Запускать при входе в Mac";
+"Turned off in System Settings → General → Login Items" = "Выключено в «Системные настройки → Основные → Объекты входа»";
+"Move PocketSpan to Applications and open it from there" = "Перенесите PocketSpan в «Программы» и откройте оттуда";
+"macOS did not allow this change" = "macOS не разрешила это изменение";
