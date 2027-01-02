@@ -6,20 +6,28 @@ import PocketSpanCore
 final class MacClipboard {
     /// Called when the user copies something. Not called for what PocketSpan itself puts on the clipboard.
     var onCopy: ((Clip) -> Void)?
+    /// Called instead of `onCopy` for what the copying app marked as secret.
+    var onSecret: (() -> Void)?
 
-    private let board = NSPasteboard.general
+    private let board: NSPasteboard
+    private let secretLife: TimeInterval
+    /// The counter value of the received secret that still has to be cleared.
+    private var secret: Int?
     private var seen: Int
     private var timer: Timer?
     private var lazyTiff: TiffProvider?
 
-    private static let hidden = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"]
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    private static let hidden = [concealed.rawValue, "org.nspasteboard.TransientType", "com.agilebits.onepassword"]
         .map(NSPasteboard.PasteboardType.init(rawValue:))
     private static let types: [String: NSPasteboard.PasteboardType] = [
         "image/png": .png, "image/jpeg": .init("public.jpeg"), "image/webp": .init("org.webmproject.webp"),
         "image/gif": .init("com.compuserve.gif"),
     ]
 
-    init() {
+    init(board: NSPasteboard = .general, secretLife: TimeInterval = 60) {
+        self.board = board
+        self.secretLife = secretLife
         seen = board.changeCount
         // macOS has no notification for this. Reading the counter costs next to nothing.
         let t = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
@@ -28,12 +36,23 @@ final class MacClipboard {
         timer = t
     }
 
+    /// Password managers mark what they copy.
+    var isSecret: Bool { board.availableType(from: Self.hidden) != nil }
+
     private func check() {
         guard board.changeCount != seen else { return }
         seen = board.changeCount
-        // Password managers mark what they copy.
-        guard board.availableType(from: Self.hidden) == nil else { return }
         let mine = seen
+        // The app may still be writing, and the mark may come after the text.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            MainActor.assumeIsolated { self?.copied(mine) }
+        }
+    }
+
+    private func copied(_ mine: Int) {
+        // If it changed again, the next check takes care of it.
+        guard seen == mine, board.changeCount == mine else { return }
+        guard !isSecret else { onSecret?(); return }
         read { [weak self] clip in
             if let self, let clip, self.seen == mine { self.onCopy?(clip) }
         }
@@ -61,8 +80,9 @@ final class MacClipboard {
         }
     }
 
-    func write(_ clip: Clip) {
-        board.clearContents()
+    /// A secret is marked for clipboard managers, stays on this Mac and is cleared after a minute.
+    func write(_ clip: Clip, sensitive: Bool) {
+        board.prepareForNewContents(with: sensitive ? .currentHostOnly : [])
         lazyTiff = nil
         switch clip {
         case .text(let s): board.setString(s, forType: .string)
@@ -75,6 +95,25 @@ final class MacClipboard {
             item.setDataProvider(p, forTypes: [.tiff])
             board.writeObjects([item])
         }
+        if sensitive {
+            board.addTypes([Self.concealed], owner: nil)
+            board.setData(Data(), forType: Self.concealed)
+        }
+        seen = board.changeCount
+        secret = sensitive ? seen : nil
+        guard let mine = secret else { return }
+        // Wall time also counts while the Mac sleeps.
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + secretLife) { [weak self] in
+            MainActor.assumeIsolated { if let self, self.secret == mine { self.clearSecret() } }
+        }
+    }
+
+    /// Does nothing if something else was copied since.
+    func clearSecret() {
+        defer { secret = nil }
+        guard let secret, board.changeCount == secret else { return }
+        board.clearContents()
+        lazyTiff = nil
         seen = board.changeCount
     }
 }

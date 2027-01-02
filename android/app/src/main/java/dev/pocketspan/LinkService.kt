@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.PersistableBundle
 import android.util.Log
 import android.widget.Toast
 import dev.pocketspan.core.Clip
@@ -60,6 +62,11 @@ class LinkService : Service() {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val wake = LinkedBlockingQueue<Unit>(1)
 
+    /** Counts what came from the Mac, so that an old timer does not clear a newer clip. */
+    private var received = 0
+    /** The last clip from the Mac is a secret that is not cleared yet. */
+    @Volatile private var secret = false
+
     @Volatile private var running = true
     @Volatile private var wifi: Network? = null
     @Volatile private var link: Connection? = null
@@ -81,13 +88,18 @@ class LinkService : Service() {
         val system = getSystemService(ClipboardManager::class.java)
         clipboard = ClipboardModule(
             later = { ms, block -> onWorker(ms, block) },
-            apply = { clip, _ ->
+            apply = { clip, sensitive ->
                 // The Mac's clipboard helper skips clips with this label, so they are not sent back.
-                system.setPrimaryClip(when (clip) {
+                val data = when (clip) {
                     is Clip.Text -> ClipData.newPlainText(CLIP_LABEL, clip.text)
                     is Clip.Image -> ClipData.newUri(contentResolver, CLIP_LABEL, ClipImageProvider.put(clip))
-                })
-                note(getString(R.string.note_received, time()))
+                }
+                if (sensitive) data.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                system.setPrimaryClip(data)
+                val mine = ++received
+                secret = sensitive
+                if (sensitive) onWorker(SECRET_LIFE_MS) { if (received == mine) clearSecret() }
+                note(getString(if (sensitive) R.string.note_received_secret else R.string.note_received, time()))
             },
         )
         host = ModuleHost(listOf(clipboard), store) { module, error -> Log.w("PocketSpan", "module $module: $error") }
@@ -124,8 +136,21 @@ class LinkService : Service() {
         link?.close()
         nudge()
         worker.shutdownNow()
+        clearSecret()
         state.update { it.copy(connected = false) }
         super.onDestroy()
+    }
+
+    /**
+     * Android does not let an app in the background see the clipboard. So something copied on the phone
+     * since then is only spared while PocketSpan is on the screen.
+     */
+    private fun clearSecret() {
+        if (!secret) return
+        secret = false
+        val system = getSystemService(ClipboardManager::class.java)
+        val now = system.primaryClipDescription
+        if (now == null || now.label?.toString() == CLIP_LABEL) system.clearPrimaryClip()
     }
 
     private fun nudge() { wake.offer(Unit) }
@@ -231,7 +256,16 @@ class LinkService : Service() {
 
     private fun sendText(text: String) = onWorker {
         note(getString(R.string.note_sending))
-        clipboard.send(Clip.Text(text), sensitive = false) { note(describe(it)) }
+        clipboard.send(Clip.Text(text), sensitive = holdsSecret(text)) { note(describe(it)) }
+    }
+
+    /** True if the text has the marked secret from the clipboard in it. Pasting loses the mark. */
+    private fun holdsSecret(text: String): Boolean {
+        val system = getSystemService(ClipboardManager::class.java)
+        // Reading may show a message, so it is only done for a marked clip.
+        if (system.primaryClipDescription?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) != true) return false
+        val copied = system.primaryClip?.getItemAt(0)?.text
+        return !copied.isNullOrEmpty() && copied in text
     }
 
     private fun describe(r: SendResult) = when (r) {
@@ -288,6 +322,7 @@ class LinkService : Service() {
     companion object {
         private const val CHANNEL = "link"
         private const val CLIP_LABEL = "PocketSpan"
+        private const val SECRET_LIFE_MS = 60_000L
         private const val SHARE_WAIT_MS = 20_000L
         /** The picture from the share menu that is not sent yet. */
         private val shared = AtomicReference<Clip.Image?>()

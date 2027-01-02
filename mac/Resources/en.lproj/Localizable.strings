@@ -31,3 +31,6 @@
 "There is no text or picture on the clipboard" = "There is no text or picture on the clipboard";
 "This is too large to send" = "This is too large to send";
 "The phone cannot take this right now" = "The phone cannot take this right now";
+"Received at %@, it will be cleared in a minute" = "Received at %@, it will be cleared in a minute";
+"The copy is marked as secret, so it was not sent" = "The copy is marked as secret, so it was not sent";
+"Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history" = "Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history";

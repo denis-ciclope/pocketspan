@@ -25,7 +25,7 @@ Text can be up to 1 MB and a picture up to 20 MB.
 
 ## Before you use it
 
-- **Do not rely on it with passwords.** Copies that a password manager marks as hidden are not sent automatically, but not every app marks them, and the *Send clipboard to phone* button ignores the mark. Turn the *Clipboard* switch off when you need to be sure.
+- **Do not rely on it with passwords.** Copies that a password manager marks as hidden are not sent automatically, but not every app marks them: many browser extensions do not, and neither does text you select and copy yourself. If you send a marked copy with the *Send clipboard to phone* button, it stays marked as hidden on the phone and is cleared after a minute. The phone's keyboard may still keep it in its own clipboard history: Gboard does, and PocketSpan cannot remove it from there. You can delete it in the keyboard or turn its clipboard history off. Turn the *Clipboard* switch off when you need to be sure.
 - If you copy several files in Finder, only the first picture is sent. Other kinds of files are not sent at all.
 - One phone is paired with one Mac at a time.
 - After a restart of the phone or the Mac, open PocketSpan there yourself. It does not start on its own yet.

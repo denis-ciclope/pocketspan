@@ -20,6 +20,7 @@
     <string name="note_sending">Отправляю…</string>
     <string name="note_sent">Отправлено в %1$s</string>
     <string name="note_received">Получено в %1$s, уже в буфере</string>
+    <string name="note_received_secret">Получено в %1$s, через минуту сотрётся. Но клавиатура может сохранить его в своей истории буфера</string>
     <string name="note_unavailable">Сейчас отправить нельзя</string>
     <string name="note_too_long">Слишком большой объём для отправки</string>
     <string name="note_no_answer">Mac не подтвердил получение</string>

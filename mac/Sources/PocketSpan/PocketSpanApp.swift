@@ -70,21 +70,25 @@ final class AppModel: ObservableObject {
 
     init() {
         let received = Relay()
-        clipboard = ClipboardModule(queue: queue) { clip, _ in
-            DispatchQueue.main.async { received.handler?(clip) }
+        clipboard = ClipboardModule(queue: queue) { clip, sensitive in
+            DispatchQueue.main.async { received.handler?(clip, sensitive) }
         }
         host = ModuleHost(modules: [clipboard], settings: store)
         pairedName = store.peer?.name
         let store = store
         extended = ExtendedClipboard(jar: Bundle.main.url(forResource: "pocketspan-helper", withExtension: "jar")
             ?? URL(fileURLWithPath: "/nonexistent")) { store.peer?.name }
-        received.handler = { [weak self] in self?.received($0) }
+        received.handler = { [weak self] in self?.received($0, sensitive: $1) }
         macClipboard.onCopy = { [weak self] clip in
             guard let self, self.canSend else { return }
-            self.send(clip)
+            self.send(clip, sensitive: false)
+        }
+        macClipboard.onSecret = { [weak self] in
+            guard let self, self.canSend else { return }
+            self.note = String(localized: "The copy is marked as secret, so it was not sent")
         }
         extended.onClip = { [weak self] clip in
-            DispatchQueue.main.async { if let self, self.store.isEnabled("clipboard") { self.received(clip) } }
+            DispatchQueue.main.async { if let self, self.store.isEnabled("clipboard") { self.received(clip, sensitive: false) } }
         }
         extended.onStatus = { [weak self] s in
             DispatchQueue.main.async { self?.extendedStatus = s; self?.refreshModules() }
@@ -106,7 +110,7 @@ final class AppModel: ObservableObject {
         ) { [weak self] _ in MainActor.assumeIsolated { self?.server?.restart(); self?.extended.restart() } }
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.extended.stop() } }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.extended.stop(); self?.macClipboard.clearSecret() } }
         // Quit properly when asked to by the system, so that the helper stops too.
         signal(SIGTERM, SIG_IGN)
         let t = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -153,9 +157,10 @@ final class AppModel: ObservableObject {
         extended.setEnabled(store.isEnabled(ModuleRow.extended) && store.isEnabled("clipboard"))
     }
 
-    private func received(_ clip: Clip) {
-        macClipboard.write(clip)
-        note = String(localized: "Received at \(Self.time()), it is on the clipboard")
+    private func received(_ clip: Clip, sensitive: Bool) {
+        macClipboard.write(clip, sensitive: sensitive)
+        note = sensitive ? String(localized: "Received at \(Self.time()), it will be cleared in a minute")
+            : String(localized: "Received at \(Self.time()), it is on the clipboard")
     }
 
     /// Connected, and the clipboard is on at both sides.
@@ -179,18 +184,22 @@ final class AppModel: ObservableObject {
     func forget() { server?.forgetPeer(); pairedName = nil; note = String(localized: "The phone is forgotten") }
 
     func sendClipboard() {
+        let sensitive = macClipboard.isSecret
         macClipboard.read { clip in
             guard let clip else { self.note = String(localized: "There is no text or picture on the clipboard"); return }
-            self.send(clip)
+            self.send(clip, sensitive: sensitive)
         }
     }
 
-    private func send(_ clip: Clip) {
+    private func send(_ clip: Clip, sensitive: Bool) {
         note = String(localized: "Sending…")
-        clipboard.send(clip, sensitive: false) { r in
+        clipboard.send(clip, sensitive: sensitive) { r in
             DispatchQueue.main.async {
                 switch r {
-                case .sent: self.note = String(localized: "Sent at \(Self.time())")
+                case .sent:
+                    self.note = sensitive
+                        ? String(localized: "Sent at \(Self.time()). The phone clears it in a minute, but its keyboard may keep it in its history")
+                        : String(localized: "Sent at \(Self.time())")
                 case .tooLong: self.note = String(localized: "This is too large to send")
                 case .unavailable: self.note = String(localized: "The phone cannot take this right now")
                 case .noAnswer: self.note = String(localized: "The phone did not answer")
@@ -204,5 +213,5 @@ final class AppModel: ObservableObject {
 
 /// Lets the clipboard module exist before `AppModel` has finished its init.
 private final class Relay: @unchecked Sendable {
-    var handler: (@MainActor (Clip) -> Void)?
+    var handler: (@MainActor (Clip, Bool) -> Void)?
 }

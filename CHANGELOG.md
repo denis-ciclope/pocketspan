@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2 January 2027)
+
+- A copy that a password manager marked as secret, when sent by hand from either device, stays hidden on the other device and is cleared after a minute. As before, it is never sent by itself, and now the Mac app says so.
+- Both apps warn that the phone's keyboard may keep a sent password in its own clipboard history.
+- The Mac app waits a moment before it reads a new copy, in case the mark is added after the text.
+
 ## 0.1.0 (2 January 2027)
 
 The first version that works.

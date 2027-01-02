@@ -31,3 +31,6 @@
 "There is no text or picture on the clipboard" = "В буфере нет текста или картинки";
 "This is too large to send" = "Слишком большой объём для отправки";
 "The phone cannot take this right now" = "Телефон сейчас не может это принять";
+"Received at %@, it will be cleared in a minute" = "Получено в %@, через минуту сотрётся";
+"The copy is marked as secret, so it was not sent" = "Копия помечена как секретная, поэтому не отправлена";
+"Sent at %@. The phone clears it in a minute, but its keyboard may keep it in its history" = "Отправлено в %@. Через минуту телефон сотрёт буфер, но клавиатура может сохранить пароль в своей истории";

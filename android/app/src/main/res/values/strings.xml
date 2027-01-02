@@ -21,6 +21,7 @@
     <string name="note_sending">Sending…</string>
     <string name="note_sent">Sent at %1$s</string>
     <string name="note_received">Received at %1$s, it is on the clipboard</string>
+    <string name="note_received_secret">Received at %1$s, it will be cleared in a minute. Your keyboard may still keep it in its clipboard history</string>
     <string name="note_unavailable">Nothing can be sent right now</string>
     <string name="note_too_long">This is too large to send</string>
     <string name="note_no_answer">The Mac did not confirm the text</string>

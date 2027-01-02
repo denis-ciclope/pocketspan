@@ -20,7 +20,7 @@ struct PanelView: View {
                 }
                 .controlSize(.large).buttonStyle(.borderedProminent).disabled(!model.canSend)
             }
-            if !model.note.isEmpty { Text(model.note).font(.callout).foregroundStyle(.secondary) }
+            if !model.note.isEmpty { Text(model.note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             Divider()
             ForEach(model.modules) { m in
                 Toggle(isOn: Binding(get: { m.enabled }, set: { model.setModule(m.id, $0) })) {
